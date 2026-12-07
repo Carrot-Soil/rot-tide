@@ -83,6 +83,54 @@
     font-size:12px; color:var(--dim); min-width:44px; text-align:center;
     font-variant-numeric:tabular-nums;
   }
+  /* 层介绍牌：每层开始时从左侧快速飞入画面正中，贴近中心骤慢，停稳 2 秒再从右侧飞出 */
+  #layerIntro{
+    position:absolute; left:0; right:0; top:0; bottom:130px;
+    display:flex; align-items:center; justify-content:center;
+    z-index:7; overflow:hidden; pointer-events:none;
+    visibility:hidden;
+  }
+  #layerIntro.on{visibility:visible}
+  .li-move{transform:translate3d(-128%,0,0); opacity:0}
+  #layerIntro.on .li-move{animation:liSweep 3.8s both}
+  @keyframes liSweep{
+    0%{transform:translate3d(-128%,0,0); opacity:0;
+       animation-timing-function:cubic-bezier(.12,.72,.16,1)}
+    5%{opacity:1}
+    16%{transform:translate3d(-5%,0,0); animation-timing-function:linear}
+    36.5%{transform:translate3d(0,0,0); animation-timing-function:linear}
+    89%{transform:translate3d(0,0,0); animation-timing-function:cubic-bezier(.5,0,.9,.4)}
+    100%{transform:translate3d(128%,0,0); opacity:1}
+  }
+  .li-card{
+    position:relative; padding:24px 58px 22px; text-align:center;
+    background:linear-gradient(180deg, rgba(4,7,11,.9), rgba(2,4,7,.84));
+    border:1px solid rgba(94,203,232,.26); border-radius:14px;
+    box-shadow:0 30px 80px -28px #000, 0 0 60px -20px rgba(94,203,232,.18),
+               inset 0 1px 0 rgba(255,255,255,.04);
+    backdrop-filter:blur(7px) saturate(.8);
+    -webkit-backdrop-filter:blur(7px) saturate(.8);
+  }
+  .li-card::before,.li-card::after{
+    content:""; position:absolute; left:26px; right:26px; height:1px;
+    background:linear-gradient(90deg, transparent, rgba(94,203,232,.55), transparent);
+  }
+  .li-card::before{top:0}
+  .li-card::after{bottom:0; opacity:.45}
+  .li-kicker{
+    font-size:12px; letter-spacing:.42em; text-indent:.42em; color:#8ea6bd;
+    margin-bottom:10px; white-space:nowrap;
+  }
+  .li-main{
+    font-size:44px; font-weight:800; line-height:1.1;
+    letter-spacing:.14em; text-indent:.14em;
+    color:#eef6ff; white-space:nowrap;
+    text-shadow:0 0 26px rgba(94,203,232,.4), 0 2px 0 #000;
+  }
+  .li-meta{
+    margin-top:12px; font-size:11px; letter-spacing:.22em; color:#5f7186;
+    font-variant-numeric:tabular-nums;
+  }
   .side{
     display:flex; flex-direction:column; gap:10px; min-height:0;
     background:linear-gradient(180deg,#131923,#0e1319);
@@ -145,6 +193,7 @@
     border-radius:7px; padding:6px 10px; cursor:pointer; transition:.15s;
   }
   button:hover:not(:disabled){background:#22303f; border-color:#3d5470; transform:translateY(-1px)}
+  button:active:not(:disabled){transform:translateY(0) scale(.985); transition-duration:.08s}
   button:disabled{opacity:.38; cursor:not-allowed}
   button.pri{background:linear-gradient(180deg,#2a6b7d,#1d4d5c); border-color:#3d8fa5; font-weight:700}
   button.pri:hover:not(:disabled){background:linear-gradient(180deg,#35879c,#256072)}
@@ -174,10 +223,77 @@
 
   #overlay{
     position:fixed; inset:0; background:rgba(5,8,12,.92); backdrop-filter:blur(7px);
-    display:none; align-items:center; justify-content:center; padding:24px; z-index:50; overflow:auto;
+    display:none; align-items:center; justify-content:center; padding:24px; z-index:50;
+    overflow-y:auto; overflow-x:hidden;   /* 换页时内容横向滑入，不能撑出横向滚动条 */
+    opacity:0;
   }
-  #overlay.on{display:flex}
-  .sheet{max-width:840px; width:100%}
+  #overlay.on{display:flex; opacity:1; animation:ovIn .26s cubic-bezier(.22,.9,.26,1) both}
+  /* 关闭：整层淡出。用动画而非 transition——收起与移除 .on 同时发生，
+     transition 不会从动画结束值起跳，会变成硬切。 */
+  #overlay.closing{display:flex; opacity:1; pointer-events:none; animation:ovOut .2s ease-in both}
+  @keyframes ovOut{from{opacity:1} to{opacity:0}}
+  /* 关到一半又被新弹层/新页面叫回来时，直接保持可见，不再从全黑淡入 */
+  #overlay.on.no-fade{animation:none}
+  @keyframes ovIn{from{opacity:0} to{opacity:1}}
+  .sheet{max-width:840px; width:100%; position:relative; z-index:1}
+
+  /* ── 弹层 / 菜单切换：新页滑入、旧页残影淡出 ─────────
+     方向只有两种：前进（fwd，从右侧来）/ 返回（back，从左侧来）。
+     新页 280ms 减速滑入（延迟 50ms），旧页残影 130ms 快速淡出，
+     两层只重叠很短一瞬，不会出现两页大字互相叠影。
+     动画挂在 #sheet 的直接子元素上，而不是 #sheet 本身：
+     这样 fixed 定位的版本号不会被 transform 拽进 sheet 的坐标系。 */
+  #sheet.vt-in-open > *:not(.ver){animation:sheetOpen .34s cubic-bezier(.22,.9,.26,1) both}
+  #sheet.vt-in-fwd > *:not(.ver){animation:sheetInFwd .28s cubic-bezier(.22,.9,.26,1) .05s both}
+  #sheet.vt-in-back > *:not(.ver){animation:sheetInBack .28s cubic-bezier(.22,.9,.26,1) .05s both}
+  @keyframes sheetOpen{
+    from{opacity:0; transform:translateY(16px) scale(.982)}
+    to{opacity:1; transform:none}
+  }
+  @keyframes sheetInFwd{
+    from{opacity:0; transform:translateX(22px) scale(.995)}
+    to{opacity:1; transform:none}
+  }
+  @keyframes sheetInBack{
+    from{opacity:0; transform:translateX(-22px) scale(.995)}
+    to{opacity:1; transform:none}
+  }
+  /* 版本号是 fixed 角标：父级 transform 会临时改变它的包含块，
+     所以换页的这段时间先藏起来，等页面落位（约 .32s）再淡入。 */
+  #sheet.vt-in-open .ver{animation:verIn .14s ease .34s both}
+  #sheet.vt-in-fwd .ver,
+  #sheet.vt-in-back .ver{animation:verIn .14s ease .34s both}
+  @keyframes verIn{from{opacity:0} to{opacity:1}}
+  .sheet-ghost{
+    position:absolute; z-index:2; pointer-events:none;
+    will-change:transform, opacity;
+    animation:ghostOut .13s ease-out both;
+  }
+  .sheet-ghost.back{animation-name:ghostOutBack}
+  .sheet-ghost .ver{display:none}   /* 版本号是常驻角标，不参与换页残影 */
+  /* 收弹层时整页轻轻下沉、淡出，和遮罩的淡出同时结束 */
+  #overlay.closing .sheet{animation:sheetOut .2s cubic-bezier(.55,0,1,.45) both}
+  #overlay.closing .ver{visibility:hidden}
+  @keyframes sheetOut{to{opacity:0; transform:translateY(6px) scale(.986)}}
+  @keyframes ghostOut{to{opacity:0; transform:translateX(-14px)}}
+  @keyframes ghostOutBack{to{opacity:0; transform:translateX(14px)}}
+
+  /* 菜单项 / 选项卡片：跟随换页做一次很轻的错峰浮现 */
+  #sheet.vt-in-open .menu > .mi,
+  #sheet.vt-in-fwd .menu > .mi,
+  #sheet.vt-in-back .menu > .mi,
+  #sheet.vt-in-open .opts > .opt,
+  #sheet.vt-in-fwd .opts > .opt,
+  #sheet.vt-in-back .opts > .opt{animation:miIn .3s cubic-bezier(.22,.9,.26,1) backwards}
+  #sheet .menu > .mi:nth-child(1){animation-delay:.06s}
+  #sheet .menu > .mi:nth-child(2){animation-delay:.08s}
+  #sheet .menu > .mi:nth-child(3){animation-delay:.1s}
+  #sheet .menu > .mi:nth-child(4){animation-delay:.12s}
+  #sheet .menu > .mi:nth-child(5){animation-delay:.14s}
+  #sheet .menu > .mi:nth-child(6){animation-delay:.16s}
+  #sheet .opts > .opt:nth-child(2){animation-delay:.08s}
+  #sheet .opts > .opt:nth-child(3){animation-delay:.12s}
+  @keyframes miIn{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
   .sheet h1{margin:0 0 4px; font-size:30px; letter-spacing:.2em}
   .sheet h1 em{font-style:normal; color:var(--acc)}
   .sheet p.sub{margin:0 0 18px; color:var(--dim); font-size:13px}
@@ -189,6 +305,9 @@
     background:#0e131a; cursor:pointer; transition:.15s; text-align:center;
   }
   .opt:hover{border-color:#3d5470; background:#131b25}
+  .opt:active{transform:scale(.994)}
+  .lib .opt:active,
+  .mut .opt:active{transform:none}
   .opt.on{border-color:var(--acc); background:#0f232c; box-shadow:0 0 0 1px var(--acc) inset}
   .opt b{display:block; font-size:15px; margin-bottom:3px}
   .opt small{color:var(--dim); font-size:11.5px; line-height:1.5; display:block}
@@ -214,15 +333,61 @@
   /* ── 主菜单 ───────────────────────────────────── */
   .mn{max-width:520px; width:100%; margin:0 auto}
   .mn h1{font-size:36px}
+
+  /* ── 层结算（每层通过时）──────────────────────── */
+  .st{max-width:560px}
+  .st .kick{display:flex; align-items:baseline; gap:8px; font-size:10.5px; letter-spacing:.24em; color:var(--acc); margin-bottom:8px}
+  .st .kick em{font-style:normal; letter-spacing:.16em; color:#5b6879}
+  .st h1{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; font-size:29px; letter-spacing:.1em; margin:0 0 7px}
+  .st h1 em{font-style:normal; font-size:42px; line-height:1; color:var(--acc); text-shadow:0 0 26px rgba(94,203,232,.4)}
+  .st.last h1 em{color:var(--bio); text-shadow:0 0 26px rgba(255,209,102,.45)}
+  .st h1 .of{font-size:14px; letter-spacing:.1em; color:#525f72}
+  .st .st-where{margin:0 0 15px; font-size:12.5px; color:var(--dim); letter-spacing:.04em}
+  .st .st-where b{color:#cfd9e6; font-weight:600}
+  /* 全远征进度：已过的层亮着，刚通过的那层呼吸 */
+  .st-track{display:flex; gap:4px; margin-bottom:17px}
+  .st-track i{flex:1; height:4px; border-radius:2px; background:#161e28}
+  .st-track i.done{background:#2a4753}
+  .st-track i.now{background:var(--acc); box-shadow:0 0 9px rgba(94,203,232,.6); animation:stNow 1.7s ease-in-out infinite}
+  @keyframes stNow{0%,100%{opacity:.6} 50%{opacity:1}}
+  .st-grid{display:grid; grid-template-columns:1.45fr 1fr 1fr; gap:9px; margin-bottom:11px}
+  .st-cell{
+    position:relative; overflow:hidden; padding:11px 12px 12px; border-radius:10px;
+    border:1px solid var(--line); background:linear-gradient(180deg,#121924,#0e141b);
+    animation:stCell .42s cubic-bezier(.22,.9,.26,1) backwards;
+  }
+  .st-grid .st-cell:nth-child(2){animation-delay:.06s}
+  .st-grid .st-cell:nth-child(3){animation-delay:.12s}
+  @keyframes stCell{from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none}}
+  .st-cell::after{content:""; position:absolute; left:0; top:0; width:2px; height:100%; background:var(--acc); opacity:.45}
+  .st-cell small{display:block; font-size:10.5px; letter-spacing:.14em; color:var(--dim); margin-bottom:7px}
+  .st-cell b{display:flex; align-items:baseline; gap:5px; font-size:27px; line-height:1; font-variant-numeric:tabular-nums; color:#e8eff8}
+  .st-cell b em{font-style:normal; font-size:13px; color:#66738a; letter-spacing:.04em}
+  .st-cell .note{display:block; margin-top:7px; font-size:10.5px; color:#5b6678; letter-spacing:.03em}
+  .st-cell.hp::after{background:var(--ok)}
+  .st-cell.bio::after{background:var(--bio)}
+  .st-cell.bio b{color:var(--bio)}
+  .st-cell.bio .note{color:#8a7534}
+  .st-bar{height:6px; border-radius:3px; background:rgba(255,255,255,.07); overflow:hidden; margin-top:10px}
+  .st-bar i{display:block; height:100%; border-radius:3px; background:linear-gradient(90deg,#5ecbe8,#8ef0bb)}
+  .st-bar.low i{background:linear-gradient(90deg,#ff6b6b,#ffa06b)}
+  .st-line{font-size:12px; color:#6d798c; letter-spacing:.03em; margin-bottom:14px}
+  .st-line b{color:#c8d3e2; font-weight:600}
+  .st-rest{border:1px solid #1a222d; background:#0c1219; border-radius:9px; padding:10px 13px 11px; margin-bottom:17px}
+  .st-rest label{display:block; font-size:10.5px; letter-spacing:.16em; color:#5b6879; margin-bottom:6px}
+  .st-rest div{font-size:12px; line-height:1.8; color:var(--dim)}
+  .st-rest b{color:var(--bio); font-weight:700}
   .menu{display:flex; flex-direction:column; gap:10px; margin-top:22px}
   /* 菜单项：只有居中一行中文，不带序号也不带右侧注解 */
   .mi{
     display:flex; align-items:center; justify-content:center; padding:15px 18px; border-radius:11px;
     border:1px solid var(--line); background:#0e131a; cursor:pointer;
-    transition:border-color .15s, background .15s, box-shadow .15s;
+    transition:border-color .15s, background .15s, box-shadow .15s, transform .12s;
     text-align:center;
   }
   .mi:hover{border-color:var(--acc); background:#0f232c; box-shadow:0 0 0 1px var(--acc) inset}
+  .mi:active{transform:translateY(1px) scale(.995)}
+  .mi.dis:active{transform:none}
   .mi b{font-size:16px; letter-spacing:.14em; font-weight:700; text-indent:.14em}  /* 补掉末字后的字距，视觉更居中 */
   .mi.dis{border-color:#161d27; background:#0b0f14; cursor:not-allowed}
   .mi.dis:hover{border-color:#161d27; background:#0b0f14; box-shadow:none}
@@ -291,6 +456,9 @@
     font-size:13.5px; letter-spacing:.14em; color:#e9f1fa; font-weight:700;
   }
   .panelhead .cnt{color:#b47cff; letter-spacing:0; font-variant-numeric:tabular-nums; font-weight:600}
+  .panelhead .teamsum{display:flex; align-items:baseline; gap:6px}
+  .panelhead .teamcap{color:#7e8b9c; font-size:10px; letter-spacing:.03em; font-weight:600}
+  .panelhead .teamcap.full{color:#ffd166}
   /* 单位详情（右侧主面板，比原来大一号） */
   #unitCard{padding:11px 12px}
   #unitCard .uhead{display:flex; align-items:center; gap:9px; margin-bottom:2px}
@@ -353,6 +521,21 @@
     paint-order:stroke; stroke:#1a1206; stroke-width:3px; stroke-linejoin:round;
     pointer-events:none;
   }
+  #tgLabelBg{
+    fill:rgba(24,17,7,.94); stroke:#ffd166; stroke-width:1; pointer-events:none;
+  }
+  /* 尸茧三选一：获得物的短提示，显示 1.5 秒后渐隐 */
+  .reward-toast{
+    position:fixed; left:0; top:0; z-index:72; pointer-events:none;
+    padding:6px 11px; border-radius:8px; white-space:nowrap;
+    font-size:13px; font-weight:800; letter-spacing:.02em;
+    color:#ffe6a8; background:rgba(24,17,7,.96);
+    border:1px solid #ffd166; box-shadow:0 6px 20px rgba(0,0,0,.5);
+    opacity:0;
+  }
+  .reward-toast.zombie{color:#d6ffe2;border-color:#8ef0bb}
+  .reward-toast.upgrade{color:#d6f6ff;border-color:#5ecbe8}
+  @media (max-width:900px){ .reward-toast{font-size:12px;padding:5px 9px} }
   /* 获得感染物：居中信息框 */
   #relicIntro{
     position:fixed; inset:0; z-index:70; display:none;
@@ -641,6 +824,14 @@
     }
     #hint.show{opacity:1}
     #zoombar{display:none}
+    #layerIntro{
+      top:calc(56px + env(safe-area-inset-top));
+      bottom:calc(64px + env(safe-area-inset-bottom));
+    }
+    .li-card{width:min(320px, 86vw); padding:18px 22px 16px}
+    .li-kicker{font-size:10.5px; letter-spacing:.3em; text-indent:.3em; margin-bottom:8px}
+    .li-main{font-size:30px; letter-spacing:.1em; text-indent:.1em}
+    .li-meta{font-size:10px; letter-spacing:.14em; margin-top:9px}
     #hoverbar{
       left:50%;
       width:min(560px, calc(100% - 16px));
@@ -682,6 +873,16 @@
     .sheet{max-width:100%}
     .sheet h1{font-size:24px}
     .mn h1{font-size:28px}
+    .st h1{font-size:23px; letter-spacing:.06em; gap:7px}
+    .st h1 em{font-size:32px}
+    .st h1 .of{font-size:12px}
+    .st .st-where{font-size:12px; margin-bottom:12px}
+    .st-track{gap:3px; margin-bottom:13px}
+    .st-grid{grid-template-columns:1fr 1fr; gap:8px}
+    .st-cell.hp{grid-column:1 / -1}
+    .st-cell b{font-size:23px}
+    .st-rest{padding:9px 11px}
+    .st-rest div{font-size:11.5px; line-height:1.7}
     .opts{grid-template-columns:1fr}
     .lib{grid-template-columns:1fr 1fr}
     .mut{grid-template-columns:1fr}
@@ -694,6 +895,26 @@
     kbd{display:none}
     button{min-height:40px}
     #overlay button{min-height:44px}
+  }
+
+  /* 系统要求减少动态效果时，所有换页动画退化为直接切换 */
+  @media (prefers-reduced-motion: reduce){
+    #overlay,
+    #overlay.on,
+    #overlay.closing{animation:none !important; transition:none !important}
+    #sheet.vt-in-open > *,
+    #sheet.vt-in-fwd > *,
+    #sheet.vt-in-back > *,
+    #sheet .menu > .mi,
+    #sheet .opts > .opt{animation:none !important}
+    #overlay.closing .sheet{animation:none !important}
+    .st-cell,
+    .st-track i.now{animation:none !important}
+    .sheet-ghost{display:none !important}
+    #layerIntro.on .li-move{animation:none !important; transform:none; opacity:1}
+    button:active:not(:disabled),
+    .mi:active,
+    .opt:active{transform:none !important}
   }
 </style>
 </head>
@@ -749,6 +970,15 @@
         <button class="tbhint" id="tmHint">提示</button>
       </div>
     </div>
+    <div id="layerIntro" aria-hidden="true">
+      <div class="li-move">
+        <div class="li-card">
+          <div class="li-kicker" id="liMap">废弃实验室</div>
+          <div class="li-main" id="liLayer">第 1 层</div>
+          <div class="li-meta" id="liMeta">1-1 · 1/10 层</div>
+        </div>
+      </div>
+    </div>
     <div id="zoombar">
       <button id="zOut" title="缩小（滚轮下）">−</button>
       <span class="zval" id="zVal">100%</span>
@@ -761,7 +991,7 @@
   <aside class="side right">
     <div class="card" id="unitCard"></div>
     <div class="card">
-      <h4 class="panelhead">我方 <span class="cnt" id="rosterCnt">0</span></h4>
+      <h4 class="panelhead">我方 <span class="teamsum"><span class="cnt" id="rosterCnt">0</span><span class="teamcap" id="teamCap"></span></span></h4>
       <div id="roster"></div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;flex:1;min-height:120px">
@@ -804,8 +1034,12 @@
   <line id="tgLine" x1="0" y1="0" x2="0" y2="0" marker-end="url(#tgArrow)"></line>
   <circle id="tgPulse" cx="0" cy="0" r="20"></circle>
   <circle id="tgCore" cx="0" cy="0" r="3.5"></circle>
+  <rect id="tgLabelBg" x="0" y="0" width="0" height="0" rx="6"></rect>
   <text id="tgLabel" x="0" y="0"></text>
 </svg>
+
+<!-- 尸茧三选一：获得物短提示（1.5 秒后渐隐） -->
+<div id="rewardToast" class="reward-toast" aria-live="polite"></div>
 
 <!-- 手机版：顶栏 / 底部操作栏 / 抽屉遮罩（桌面端由 CSS 隐藏） -->
 <div id="mscrim"></div>
@@ -828,7 +1062,7 @@
 </nav>
 
 <!-- 游戏规则全部在这一个文件里，纯浏览器运行，不需要服务器 -->
-<script src="engine.js?v=0.9.13"></script>
+<script src="engine.js?v=0.10.7"></script>
 <script>
 "use strict";
 /* ══════════════════════════════════════════════════════════════
@@ -870,6 +1104,7 @@ const Snd = {
       g.value = this.vol;
     }
     try { localStorage.setItem("rottide.vol", String(this.vol)); } catch (e) {}
+    Bgm.applyVolume();          // 背景音乐跟总音量一起走
   },
   get volPct() { return Math.round(this.vol * 100); },
   // 振荡器音：可选频率滑动
@@ -954,8 +1189,119 @@ try {
   const _v = parseFloat(localStorage.getItem("rottide.vol"));
   if (isFinite(_v)) Snd.vol = Math.max(0, Math.min(1, _v));
 } catch (e) {}
-document.addEventListener("pointerdown", () => Snd.init(), { once: true });
-document.addEventListener("keydown", () => Snd.init(), { once: true });
+
+/* ══════════════════════════════════════════════════════════════
+   背景音乐 —— 主界面 1 首、战斗 2 首（每层开场换一首，4 秒淡入）
+   音频文件在 web/music/ 下，与页面同源；音量跟随音效总音量与静音。
+   ══════════════════════════════════════════════════════════════ */
+const Bgm = {
+  tracks: {
+    menu: "music/menu.mp3",
+    battle: ["music/battle1.mp3", "music/battle2.mp3"],
+  },
+  base: 0.28,          // 音乐总音量上限：刻意压得比音效低，不抢战斗反馈
+  fadeInBattle: 4000,  // 每层开场 4 秒渐强
+  els: [],             // 两个 <audio>，切换时交叉淡入淡出
+  cur: -1,
+  mode: "",
+  pending: null,       // 自动播放被拦下时记住想播的曲子
+  seq: 0,
+  ticker: 0,
+
+  init() {
+    if (this.els.length) return;
+    for (let i = 0; i < 2; i++) {
+      const a = new Audio();
+      a.loop = true;
+      a.preload = "auto";
+      a.volume = 0;
+      a._fade = null;
+      a._pauseAtEnd = false;
+      this.els.push(a);
+    }
+    this.ticker = setInterval(() => this._tick(), 50);
+  },
+
+  // 音乐实际目标音量：受设置里的总音量与静音共同控制
+  _master() {
+    return Snd.muted ? 0 : this.base * Math.max(0, Math.min(1, Snd.vol));
+  },
+
+  _tick() {
+    const now = performance.now();
+    for (const a of this.els) {
+      const f = a._fade;
+      if (!f) continue;
+      const p = f.dur <= 0 ? 1 : Math.min(1, (now - f.t0) / f.dur);
+      a.volume = Math.max(0, Math.min(1, f.from + (f.to - f.from) * p));
+      if (p >= 1) {
+        a._fade = null;
+        if (a._pauseAtEnd) { a._pauseAtEnd = false; try { a.pause(); } catch (e) {} }
+      }
+    }
+  },
+
+  _fadeTo(a, to, ms, pauseAtEnd) {
+    a._fade = { from: a.volume, to: Math.max(0, Math.min(1, to)),
+                t0: performance.now(), dur: Math.max(0, ms) };
+    a._pauseAtEnd = !!pauseAtEnd;
+  },
+
+  play(src, mode, fadeMs) {
+    this.init();
+    const cur = this.cur >= 0 ? this.els[this.cur] : null;
+    // 同一首已经在放（例如反复回主菜单）：不重头播，只把音量推回目标
+    if (cur && cur.dataset.track === src && !cur.paused && this.mode === mode) {
+      this._fadeTo(cur, this._master(), Math.min(fadeMs || 0, 1200));
+      return;
+    }
+    const a = this.els[this.cur === 0 ? 1 : 0];
+    if (cur && cur !== a) this._fadeTo(cur, 0, 700, true);    // 旧曲短淡出
+    this.cur = this.els.indexOf(a);
+    this.mode = mode;
+    this.pending = null;
+    a.dataset.track = src;
+    if (a.getAttribute("src") !== src) a.setAttribute("src", src);
+    a.volume = 0;
+    a._fade = null;
+    a._pauseAtEnd = false;
+    try { a.currentTime = 0; } catch (e) {}
+    const seq = ++this.seq;
+    const pr = a.play();
+    if (pr && pr.catch) pr.catch(() => {
+      // 浏览器还没拿到用户手势：记住这一首，等第一次点击/按键再补播
+      if (seq === this.seq) this.pending = { src, mode, fadeMs };
+    });
+    this._fadeTo(a, this._master(), fadeMs || 0);
+  },
+
+  menu() { this.play(this.tracks.menu, "menu", 2000); },
+
+  // 每层开始：按深度轮换两首战斗曲（depth 从 0 起，第一层就是第一首），重新从 0 淡入 4 秒
+  battle(map) {
+    const d = (map && map.depth) || 0;
+    const list = this.tracks.battle;
+    this.play(list[d % list.length], "battle", this.fadeInBattle);
+  },
+
+  // 音量 / 静音变化时，把当前曲子的目标音量同步过去
+  applyVolume() {
+    const a = this.cur >= 0 ? this.els[this.cur] : null;
+    if (a) this._fadeTo(a, this._master(), 250);
+  },
+
+  // 第一次用户手势后调用：补播被自动播放策略拦下的曲子
+  unlock() {
+    const p = this.pending;
+    this.pending = null;
+    if (p) this.play(p.src, p.mode, p.fadeMs);
+  },
+};
+Bgm.init();
+
+const audioUnlock = () => { Snd.init(); Bgm.unlock(); };
+document.addEventListener("pointerdown", audioUnlock, { once: true });
+document.addEventListener("keydown", audioUnlock, { once: true });
 
 /* ══════════════════════════════════════════════════════════════ */
 /* ── 相机：地图可以拖动、缩放 ──────────────────────────
@@ -974,8 +1320,9 @@ const terr = (t) => (S && S.meta && S.meta.terrain && S.meta.terrain[t]) ||
 let S = null;          // 服务端状态
 let PROF = null;       // 存档（累计生物质 / 解锁）
 let sel = null;        // 选中单位 uid
-let mode = "idle";     // idle | pick_scan
+let mode = "idle";     // idle | pick_scan | pick_skill
 let pickUnit = null;
+let pickKind = "";
 let loading = false;
 let pending = null;    // 排队中的动作
 let hoverCell = null;
@@ -1162,7 +1509,7 @@ function spawnPop(x, y) {              // 新生单位的放大入场 0~1
 // 把一批服务端事件排成动画时间轴。serial=true 时逐个播放（回合结束用）。
 function enqueue(evs, serial) {
   if (!evs || !evs.length) return 0;
-  let cursor = clock, end = clock;
+  let cursor = clock, end = clock, acidEnd = 0;
   const add = [];
   for (const e of evs) {
     if (e.t === "move") {
@@ -1192,6 +1539,10 @@ function enqueue(evs, serial) {
       add.push({ k: "sp", x: e.x, y: e.y, t0: cursor, dur: 0.40 });
       cursor += 0.06;
       end = Math.max(end, cursor);
+    } else if (e.t === "acid") {
+      // 酸液地面单独计时，不参与总时长缩放，保证完整显示 2 秒再渐隐
+      add.push({ k: "acid", x: e.x, y: e.y, cells: e.cells, t0: cursor, dur: 2.60 });
+      acidEnd = Math.max(acidEnd, cursor + 2.60);
     }
   }
   anims.push(...add);
@@ -1200,15 +1551,100 @@ function enqueue(evs, serial) {
   const total = end - clock;
   if (total > LIMIT) {
     const k = LIMIT / total;
-    for (const a of add) { a.t0 = clock + (a.t0 - clock) * k; a.dur *= k; }
+    for (const a of add) {
+      if (a.k === "acid") continue;
+      a.t0 = clock + (a.t0 - clock) * k; a.dur *= k;
+    }
     end = clock + LIMIT;
   }
   startLoop();
-  return Math.max(0, end - clock);
+  return Math.max(0, Math.max(end, acidEnd) - clock);
 }
 
 function waitAnim(sec) {
   return new Promise(res => setTimeout(res, Math.max(0, sec * 1000)));
+}
+
+// ── 酸液地面：喷吐者技能命中后的 5 格绿色酸液，2 秒后渐隐 ─────────
+function drawAcidCell(x, y, center, alpha) {
+  const px = x * TS, py = y * TS;
+  const cx = px + TS / 2, cy = py + TS / 2;
+  const r = TS / 2 - (center ? 1.2 : 3.8);
+  const seed = x * 17 + y * 31;
+  if (center) {
+    const glow = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.8);
+    glow.addColorStop(0, `rgba(120,255,80,${0.18 * alpha})`);
+    glow.addColorStop(1, "rgba(80,200,50,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  // 不规则酸液边缘：12 个点围着格子中心，半径带噪声
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const ang = i / 12 * Math.PI * 2;
+    const wob = 0.80 + hash(x * 13 + i * 7, y * 19 + i * 3) * 0.22;
+    const xx = cx + Math.cos(ang) * r * wob;
+    const yy = cy + Math.sin(ang) * r * wob;
+    if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+  }
+  ctx.closePath();
+  const g = ctx.createRadialGradient(cx - r * 0.25, cy - r * 0.3, r * 0.1, cx, cy, r * 1.15);
+  g.addColorStop(0, `rgba(176,255,96,${0.52 * alpha})`);
+  g.addColorStop(0.55, `rgba(92,206,58,${0.46 * alpha})`);
+  g.addColorStop(1, `rgba(18,78,30,${0.62 * alpha})`);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(190,255,130,${0.55 * alpha})`;
+  ctx.lineWidth = center ? 1.6 : 1.2;
+  ctx.stroke();
+  // 高光
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.22, cy - r * 0.26, r * 0.32, r * 0.18, -0.5, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(255,255,255,${0.22 * alpha})`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // 气泡：随时间轻微上下浮动
+  const count = center ? 7 : 4;
+  const tt = clock + seed;
+  for (let i = 0; i < count; i++) {
+    const bx = cx + (hash(seed + i * 5, i * 11) - 0.5) * r * 1.25;
+    const by = cy + (hash(seed + i * 3, i * 7) - 0.5) * r * 1.25;
+    const ph = (tt * 0.55 + hash(seed + i, i * 13)) % 1;
+    const br = (center ? 1.6 : 1.1) + hash(seed + i * 2, i * 17) * 1.5;
+    ctx.beginPath();
+    ctx.arc(bx, by - ph * r * 0.12, br, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(222,255,170,${(0.35 + 0.4 * (1 - ph)) * alpha})`;
+    ctx.fill();
+  }
+  // 深色沉渣，增加"材质"厚度
+  for (let i = 0; i < 3; i++) {
+    const sx = cx + (hash(seed + i * 9, i * 4) - 0.5) * r * 1.1;
+    const sy = cy + (hash(seed + i * 4, i * 9) - 0.5) * r * 1.1;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(10,45,20,${0.25 * alpha})`;
+    ctx.fill();
+  }
+}
+
+function drawAcid() {
+  if (!S || !anims.length) return;
+  for (const a of anims) {
+    if (a.k !== "acid") continue;
+    const p = (clock - a.t0) / a.dur;
+    if (p < 0 || p >= 1) continue;
+    const alpha = Math.min(clamp(p / 0.06, 0, 1), clamp((1 - p) / 0.23, 0, 1));
+    if (alpha <= 0.01) continue;
+    const cells = (a.cells && a.cells.length) ? a.cells
+      : [[a.x, a.y], [a.x + 1, a.y], [a.x - 1, a.y], [a.x, a.y + 1], [a.x, a.y - 1]];
+    for (const [x, y] of cells) {
+      if (x < 0 || y < 0 || x >= S.w || y >= S.h) continue;
+      if (!S.seen[y][x]) continue;
+      if (terr(S.grid[y][x]).pat === "wall") continue;
+      drawAcidCell(x, y, x === a.x && y === a.y, alpha);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ── 绘制 ────────────────────────────────────────────
@@ -1402,26 +1838,58 @@ function draw() {
     ctx.strokeRect(hoverCell[0] * TS + 1, hoverCell[1] * TS + 1, TS - 2, TS - 2);
   }
 
-  // 3.5 嗅探者扫描范围预览：跟着鼠标显示这次会揭开哪些格子
-  if (mode === "pick_scan" && hoverCell) {
-    const su2 = pickUnit ? byId(pickUnit) : null;
-    const lv = su2 ? (su2.lvl || 1) : 1;
-    const cells = ROT.scentCells(lv, hoverCell[0], hoverCell[1]);
-    ctx.fillStyle = "rgba(255,226,140,.14)";
-    ctx.strokeStyle = "rgba(255,226,140,.55)";
-    ctx.lineWidth = 1.2;
-    for (const [x, y] of cells) {
-      ctx.fillRect(x * TS + 1, y * TS + 1, TS - 2, TS - 2);
-      ctx.strokeRect(x * TS + 1.5, y * TS + 1.5, TS - 3, TS - 3);
+  // 3.5 技能选点预览：范围 + 鼠标所在格的作用区域
+  if ((mode === "pick_skill" || mode === "pick_scan") && hoverCell) {
+    const pu2 = pickUnit ? byId(pickUnit) : null;
+    if (pu2) {
+      const [hx, hy] = hoverCell;
+      const lv = pu2.lvl || 1;
+      let range = [], area = [];
+      if (mode === "pick_scan") {
+        range = feDiamond(pu2.x, pu2.y, 2);
+        area = lv <= 1 ? [[hx, hy], [hx + 1, hy], [hx, hy + 1], [hx + 1, hy + 1]]
+          : lv === 2 ? feSquare3(hx, hy) : feDiamond(hx, hy, 2);
+      } else if (pu2.kind === "spitter") {
+        range = feDiamond(pu2.x, pu2.y, 3);
+        area = feCross5(hx, hy);
+      } else if (pu2.kind === "weaver") {
+        range = feDiamond(pu2.x, pu2.y, 4);
+        area = feSquare3(hx, hy);
+      } else if (pu2.kind === "skitter") {
+        range = feDiamond(pu2.x, pu2.y, 2);
+        area = [[hx, hy]];
+      } else if (pu2.kind === "ripper") {
+        area = Math.abs(hx - pu2.x) + Math.abs(hy - pu2.y) === 1 ? [[hx, hy]] : [];
+      }
+      if (range.length) {
+        ctx.fillStyle = "rgba(120,200,255,.06)";
+        ctx.strokeStyle = "rgba(120,200,255,.22)";
+        ctx.lineWidth = 1;
+        for (const [x, y] of range) {
+          ctx.fillRect(x * TS + 1, y * TS + 1, TS - 2, TS - 2);
+          ctx.strokeRect(x * TS + 1.5, y * TS + 1.5, TS - 3, TS - 3);
+        }
+      }
+      ctx.fillStyle = "rgba(255,226,140,.18)";
+      ctx.strokeStyle = "rgba(255,226,140,.7)";
+      ctx.lineWidth = 1.2;
+      for (const [x, y] of area) {
+        if (x < 0 || y < 0 || x >= S.w || y >= S.h) continue;
+        ctx.fillRect(x * TS + 1, y * TS + 1, TS - 2, TS - 2);
+        ctx.strokeRect(x * TS + 1.5, y * TS + 1.5, TS - 3, TS - 3);
+      }
+      const mx = hx * TS + TS / 2, my = hy * TS + TS / 2;
+      ctx.strokeStyle = "rgba(255,235,170,.9)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
+      ctx.moveTo(mx, my - 6); ctx.lineTo(mx, my + 6);
+      ctx.stroke();
     }
-    const mx = hoverCell[0] * TS + TS / 2, my = hoverCell[1] * TS + TS / 2;
-    ctx.strokeStyle = "rgba(255,235,170,.9)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
-    ctx.moveTo(mx, my - 6); ctx.lineTo(mx, my + 6);
-    ctx.stroke();
   }
+
+  // 4. 酸液地面（铺在尸茧和单位下面）
+  drawAcid();
 
   // 4. 尸茧
   for (const c of (S.cocoons || [])) {
@@ -1435,6 +1903,24 @@ function draw() {
     ctx.strokeStyle = `rgba(255,226,150,${0.55 + 0.35 * pulse})`;
     ctx.lineWidth = 1.6;
     ctx.stroke();
+  }
+
+  // 4.2 编织者的缠丝区
+  for (const w of (S.webs || [])) {
+    for (let yy = w.cy - 1; yy <= w.cy + 1; yy++) {
+      for (let xx = w.cx - 1; xx <= w.cx + 1; xx++) {
+        if (xx < 0 || yy < 0 || xx >= S.w || yy >= S.h || !S.seen[yy][xx]) continue;
+        ctx.fillStyle = "rgba(160,110,230,.16)";
+        ctx.fillRect(xx * TS + 1, yy * TS + 1, TS - 2, TS - 2);
+        ctx.strokeStyle = "rgba(200,160,255,.28)";
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(xx * TS + 1.5, yy * TS + 1.5, TS - 3, TS - 3);
+      }
+    }
+    const cx = w.cx * TS + TS / 2, cy = w.cy * TS + TS / 2;
+    ctx.strokeStyle = "rgba(210,170,255,.6)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, TS * 0.22, 0, Math.PI * 2); ctx.stroke();
   }
 
   // 4.5 散落的感染物（拾取物）
@@ -1910,6 +2396,9 @@ function renderMother() {
   const r = ratio(m.hp, m.max_hp);
   const er = ratio(m.exp || 0, m.exp_need || 1);
   const lvl = m.lvl || 1;
+  const activeZ = S.units.filter(u => u.side === "z" && !u.mother).length;
+  const teamCap = S.team_cap || 8;
+  const full = m.kind === "brood" && activeZ >= teamCap;
   // 下一个靠升级解锁的形态
   const next = Object.entries(S.meta.ztypes || {})
     .map(([k, v]) => ({ k, lv: v.unlock_lvl || 0, name: v.name, color: v.color }))
@@ -1921,15 +2410,16 @@ function renderMother() {
         <span class="lvlchip">Lv${lvl}</span></span>
       <span class="tag"><b class="st-hp">${m.hp}</b>${m.shield > 0 ? " (+" + m.shield + "盾)" : ""} / <b class="st-hp">${m.max_hp}</b></span></div>
     <div class="bar"><i style="width:${r * 100}%;background:${r > .5 ? "#b47cff" : r > .25 ? "#ffd166" : "#ff6b6b"}"></i></div>
-    <div class="row" style="margin-top:5px">
+    <div class="row" id="mExpRow" style="margin-top:5px">
       <span class="tag" style="font-size:11px">经验 ${m.exp || 0}/${m.exp_need || 0}</span>
       <span class="tag" style="font-size:11px;color:#ffd166">孵化 Lv${m.hatch_lvl || 1}</span>
     </div>
     <div class="mexp"><i style="width:${er * 100}%"></i></div>
     <div class="row" style="margin-top:7px">
       <span class="tag">${m.skill} <kbd>Q</kbd></span>
-      <button class="sm" id="btnMother" ${m.cd > 0 || S.over ? "disabled" : ""}>
-        ${m.cd > 0 ? "冷却 " + m.cd : "发动"}</button>
+      <button class="sm" id="btnMother" ${m.cd > 0 || S.over || full ? "disabled" : ""}
+        title="${full ? `战位已满（${activeZ}/${teamCap}）` : ""}">
+        ${m.cd > 0 ? "冷却 " + m.cd : full ? "队伍已满" : "发动"}</button>
     </div>
     <div class="tag" style="margin-top:4px;opacity:.75">${m.desc}</div>
     <div class="tag" style="margin-top:4px;font-size:11px;color:#a78bfa">
@@ -2019,8 +2509,10 @@ function renderUnitCard() {
     ${nextLv ? `<div class="unote">下一级：HP <b class="st-up">${nextLv.hp}</b> · 攻 <b class="st-up">${nextLv.atk}</b> · 射程 <b class="st-up">${nextLv.rng}</b> · 视野 <b class="st-up">${nextLv.sight}</b><br>（吞尸茧升级）</div>` : ""}
     ${t.skill && !u.mother ? `<div class="unote">技能：${t.skill}</div>
       <button class="sm" id="btnSkill" style="margin-top:8px;width:100%"
-        ${!canSkill || u.skill_used ? "disabled" : ""}>
-        ${u.skill_used ? "本回合已用" : `释放技能 (1 ${S.ap_name || "腐能"})  <kbd>F</kbd>`}</button>` : ""}
+        ${!canSkill || u.skill_used || (u.skill_cd || 0) > 0 ? "disabled" : ""}>
+        ${u.skill_used ? "本回合已用" :
+          (u.skill_cd || 0) > 0 ? `冷却中（${u.skill_cd} 回合）` :
+          `释放技能 (${SKILL_COST_FE[t.kind] || 1} ${S.ap_name || "腐能"})  <kbd>F</kbd>`}</button>` : ""}
     ${u.mother ? `<div class="unote">${S.mother.desc}</div>` : ""}`;
   const bs = document.getElementById("btnSkill");
   if (bs) bs.onclick = () => onSkill(u);
@@ -2032,6 +2524,13 @@ function renderRoster() {
     .sort((a, b) => (a.mother ? 1 : 0) - (b.mother ? 1 : 0) || a.uid - b.uid);
   const cnt = document.getElementById("rosterCnt");
   if (cnt) cnt.textContent = zs.length;
+  const capEl = document.getElementById("teamCap");
+  if (capEl) {
+    const zc = zs.filter(u => !u.mother).length;
+    const cap = S.team_cap || 8;
+    capEl.textContent = `战位 ${zc}/${cap}`;
+    capEl.classList.toggle("full", zc >= cap);
+  }
   el.innerHTML = zs.map((u, i) => {
     const r = ratio(u.hp, u.max_hp);
     const col = r > .5 ? "#5ecbe8" : r > .25 ? "#ffd166" : "#ff6b6b";
@@ -2083,10 +2582,14 @@ function renderMobileSkill() {
 
 // ── 技能分发 ────────────────────────────────────────
 let rotterArm = null;      // 催腐者自毁需要连按两次，避免误触
+const SKILL_COST_FE = { scent: 2, ripper: 1, spitter: 2, skitter: 2, rotter: 1, bulwark: 4, bloat: 3, weaver: 5 };
 function onSkill(u) {
   if (!u || u.side !== "z" || u.mother) return;
   const k = u.kind;
-  if (k === "bulwark" || k === "skitter") return act({ type: "skill", uid: u.uid });
+  if (u.skill_used) { Snd.err(); flash("该单位本回合技能已用过"); return; }
+  if ((u.skill_cd || 0) > 0) { Snd.err(); flash(`技能冷却中（${u.skill_cd} 回合）`); return; }
+  const cost = SKILL_COST_FE[k] || 1;
+  if (S.ap < cost) { Snd.err(); flash(`${S.ap_name || "腐能"}不足（需要 ${cost}）`); return; }
   if (k === "rotter") {
     const now = performance.now();
     if (rotterArm && rotterArm.uid === u.uid && now - rotterArm.t < 4000) {
@@ -2098,26 +2601,21 @@ function onSkill(u) {
     flash("催腐者会当场腐解（自毁）并给母巢一大笔经验 —— 4 秒内再按一次确认");
     return;
   }
-  if (k === "bloat") {
-    if (!(u.targets || []).length) { Snd.err(); flash("爆裂体需要相邻的敌人"); return; }
+  if (k === "bulwark" || k === "bloat") {
     return act({ type: "skill", uid: u.uid });
   }
-  if (k === "ripper") {
-    const tg = (u.targets || []).map(byId).filter(o => o && Math.hypot(o.x - u.x, o.y - u.y) <= 1.01);
-    if (!tg.length) { Snd.err(); flash("撕裂需要一个相邻的敌人"); return; }
-    return act({ type: "skill", uid: u.uid, target: tg[0].uid });
-  }
-  if (k === "weaver" || k === "spitter") {
-    const t = (u.targets || [])[0];
-    if (!t) { Snd.err(); flash("射程内没有可攻击的目标"); return; }
-    return act({ type: "skill", uid: u.uid, target: t.uid });
-  }
-  if (k === "scent") {
-    mode = "pick_scan"; pickUnit = u.uid;
-    const lv = u.lvl || 1;
-    flash(`点击地图选择扫描中心（Lv${lv} ${scentShapeName(lv)}）`);
-    draw();
-  }
+  mode = "pick_skill";
+  pickUnit = u.uid;
+  pickKind = k;
+  const name = k === "scent" ? "扫描中心" : k === "spitter" ? "喷吐中心（人类所在格）" :
+    k === "weaver" ? "缠丝中心" : "人类目标";
+  flash(`点击地图选择${name}（消耗 ${cost} 腐能）`);
+  draw();
+}
+
+function castSkillAt(u, x, y) {
+  const t = unitAt(x, y);
+  return act({ type: "skill", uid: u.uid, x, y, target: t && t.side === "h" ? t.uid : 0 });
 }
 
 let flashTimer = null;
@@ -2133,28 +2631,127 @@ function flash(msg) {
     if (isMobile()) h.classList.remove("show");
   }, 2800);
 }
+
+// ── 尸茧三选一：获得物短提示 ─────────────────────────
+// 在对应的 UI / 地图位置浮一个小标签，完整显示 1.5 秒后渐隐。
+let rewardToastTimer = 0;
+let rewardToastUntil = 0;
+
+function hideRewardToast() {
+  clearTimeout(rewardToastTimer);
+  rewardToastTimer = 0;
+  const el = document.getElementById("rewardToast");
+  if (el) {
+    el.style.transition = "none";
+    el.style.opacity = "0";
+  }
+  rewardToastUntil = 0;
+}
+
+function showRewardToast(text, x, y, transform, variant) {
+  const el = document.getElementById("rewardToast");
+  if (!el || !text) return;
+  clearTimeout(rewardToastTimer);
+  el.textContent = text;
+  el.className = "reward-toast" + (variant ? " " + variant : "");
+  el.style.transform = transform || "translate(-50%,-100%)";
+  el.style.left = Math.round(x) + "px";
+  el.style.top = Math.round(y) + "px";
+  el.style.transition = "none";
+  el.style.opacity = "1";
+  rewardToastUntil = Date.now() + 1850;    // 1.5s 显示 + 0.35s 渐隐
+  rewardToastTimer = setTimeout(() => {
+    el.style.transition = "opacity .35s ease";
+    el.style.opacity = "0";
+    rewardToastTimer = 0;
+  }, 1500);
+}
+
+function showCocoonRewardToast(prev, next, payload) {
+  if (!prev || !next || !next.tut || next.tut.i !== 3) return;
+  if (!payload || payload.type !== "cocoon" || !payload.option) return;
+  const offer = (prev.pending && prev.pending.offer) || [];
+  const opt = offer.find((o) => o.id === payload.option);
+  if (!opt) return;
+  if (opt.kind === "exp") {
+    const row = document.getElementById("mExpRow");
+    const r = row ? row.getBoundingClientRect() : null;
+    const visible = r && r.width > 2 && r.height > 0 && r.bottom > 0 &&
+      r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+    if (visible) {
+      const x = Math.max(110, Math.min(window.innerWidth - 110, r.right + 8));
+      const y = Math.max(40, Math.min(window.innerHeight - 30, r.top + r.height / 2));
+      showRewardToast(`母巢经验 +${opt.value}`, x, y, "translate(0,-50%)", "exp");
+    } else {
+      showRewardToast(`母巢经验 +${opt.value}`, window.innerWidth / 2, 96,
+        "translate(-50%,0)", "exp");
+    }
+    return;
+  }
+  if (opt.kind === "zombie") {
+    const before = new Set((prev.units || []).map((u) => u.uid));
+    const u = (next.units || []).find((x) => x.side === "z" && !x.mother && !before.has(x.uid));
+    const name = ((next.meta.ztypes || {})[opt.zombie] || {}).name || "新丧尸";
+    const text = `新丧尸 ${name} Lv${(u && u.lvl) || opt.lvl || 1}`;
+    if (u) {
+      const p = tgCellPoint(u.x, u.y, false);
+      showRewardToast(text, Math.max(70, Math.min(window.innerWidth - 70, p.x)),
+        Math.max(64, p.y - p.r - 6), "translate(-50%,-100%)", "zombie");
+    } else {
+      showRewardToast(text, window.innerWidth / 2, 96, "translate(-50%,0)", "zombie");
+    }
+    return;
+  }
+  if (opt.kind === "upgrade") {
+    const u = (next.units || []).find((x) => x.uid === opt.uid);
+    if (!u) return;
+    const name = ((next.meta.ztypes || {})[u.kind] || {}).name || "丧尸";
+    const p = tgCellPoint(u.x, u.y, false);
+    showRewardToast(`${name} 升到 Lv${u.lvl}`, Math.max(70, Math.min(window.innerWidth - 70, p.x)),
+      Math.max(64, p.y - p.r - 6), "translate(-50%,-100%)", "upgrade");
+  }
+}
 function scentShapeName(lv) {
   const L = lv || 1;
-  return L >= 3 ? "5×5 25 格" : L === 2 ? "九宫格 9 格" : "十字 5 格";
+  return L >= 3 ? "5 格菱形" : L === 2 ? "九宫格" : "四格方形";
+}
+
+function feDiamond(cx, cy, r) {
+  const out = [];
+  for (let y = cy - r; y <= cy + r; y++) {
+    for (let x = cx - r; x <= cx + r; x++) {
+      if (Math.abs(x - cx) + Math.abs(y - cy) <= r) out.push([x, y]);
+    }
+  }
+  return out;
+}
+function feCross5(cx, cy) {
+  return [[cx, cy], [cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]];
+}
+function feSquare3(cx, cy) {
+  const out = [];
+  for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) out.push([x, y]);
+  return out;
 }
 
 function defaultHint() {
   const h = document.getElementById("hint");
-  if (mode === "pick_scan") {
+  if (mode === "pick_scan" || mode === "pick_skill") {
     const u = pickUnit ? byId(pickUnit) : null;
     const lv = u ? (u.lvl || 1) : 1;
-    h.textContent = `嗅探者：点地图选择扫描中心（Lv${lv} ${scentShapeName(lv)}）`;
+    if (mode === "pick_scan") h.textContent = `嗅探者：点地图选择扫描中心（Lv${lv} ${scentShapeName(lv)}）`;
+    else h.textContent = `选择目标：${u ? u.name : ""} 的技能范围已标出，点地图确认`;
     if (isMobile()) showHintOnce(6000);
     return;
   }
   if (isMobile()) {
     h.textContent = sel
-      ? "点蓝格移动 · 点红圈敌人攻击 · 底栏技能 · 双指缩放"
+      ? "点蓝格移动 · 点敌人用技能 · 底栏技能 · 双指缩放"
       : "点丧尸选中 · 点蓝格移动 · 单指拖动 · 双指缩放";
     return;
   }
   h.textContent = sel
-    ? "点蓝格移动 · 点红圈敌人攻击 · WASD 逐格移动 · F 技能 · 拖动地图 / 滚轮缩放"
+    ? "点蓝格移动 · 点敌人用技能 · WASD 逐格移动 · F 技能 · 拖动地图 / 滚轮缩放"
     : "点击丧尸选中 · Tab 循环 / 1-9 直选 · 空格结束回合 · 拖动平移 / 滚轮缩放";
 }
 
@@ -2273,12 +2870,49 @@ document.getElementById("relicIntro").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) closeRelicIntro();
 });
 
+// ── 层介绍牌：每层开始时报一次地图与层数 ───────────────
+const LI_MS = 3800;                 // 与 CSS 的 liSweep 时长保持一致
+let liTimer = 0;
+
+function hideLayerIntro() {
+  const el = document.getElementById("layerIntro");
+  if (!el) return;
+  clearTimeout(liTimer);
+  el.classList.remove("on");
+  el.setAttribute("aria-hidden", "true");
+}
+
+function showLayerIntro(map) {
+  const el = document.getElementById("layerIntro");
+  if (!el || !map) return;
+  const depth = (map.depth || 0) + 1;
+  const kicker = document.getElementById("liMap");
+  const main = document.getElementById("liLayer");
+  const meta = document.getElementById("liMeta");
+  if (kicker) kicker.textContent = map.name || "废土";
+  if (main) main.textContent = "第 " + depth + " 层";
+  if (meta) meta.textContent = (map.i + 1) + "-" + (map.layer + 1) + " · " +
+    depth + "/" + (map.run_layers || 10) + " 层";
+  if (!el.dataset.bound) {
+    el.dataset.bound = "1";
+    el.addEventListener("animationend", hideLayerIntro);   // 动画走完自己收起
+  }
+  el.classList.remove("on");
+  el.setAttribute("aria-hidden", "false");
+  void el.offsetWidth;              // 强制回流：连着换层时也能重新播
+  el.classList.add("on");
+  clearTimeout(liTimer);
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  liTimer = setTimeout(hideLayerIntro, calm ? 2200 : LI_MS + 200);
+}
+
 // ── 指令（本地引擎，无网络）────────────────────────────
 async function act(payload) {
   hideTutGuide();          // 玩家已经在操作了，引导线先收起来；需要再点提示
   if (loading) { pending = payload; return; }     // 连按 WASD 不丢指令
   loading = true;
   const before = S ? tally() : null;
+  const prevState = S;
   try {
     const next = ROT.act(payload);
     const evs = next.events || [];
@@ -2287,6 +2921,13 @@ async function act(payload) {
     playDiff(before, tally());
     if (sel && !byId(sel)) sel = null;
     paint();                                      // 面板先更新，地图随后播动画
+    // 换到新一层了：在画面正中报一次地图与层数（教程有自己的任务卡，不重复弹）
+    if (!next.tut && !next.over && prevState && prevState.map &&
+        (prevState.map.i !== next.map.i || prevState.map.layer !== next.map.layer)) {
+      showLayerIntro(next.map);
+      Bgm.battle(next.map);              // 每层开场：战斗曲重新淡入（两首轮换）
+    }
+    showCocoonRewardToast(prevState, next, payload);
     // 回合结束：人类逐个行动，串行慢放并锁住输入，避免"看不清发生了什么"就进入下一步
     const serial = payload.type === "end_turn";
     const dur = enqueue(evs, serial);
@@ -2318,7 +2959,10 @@ async function newGame(opts) {
     S = next;
     sel = null; mode = "idle"; hoverCell = null;
     anims = [];                       // 丢掉上一局的残留动画
+    hideRewardToast();
     closeOverlay(); closeSheets(); resize(); fitView(); paint(); defaultHint(); setIdleBar();
+    if (!S.tut) showLayerIntro(S.map);            // 开局第一层也报一次
+    Bgm.battle(S.map);                            // 战斗曲从第一层开始淡入
     if (isMobile() && !S.tut) showHintOnce(5000);
     enqueue(evs, false);              // 开局所有单位一起浮现
     await loadProfile();
@@ -2443,17 +3087,23 @@ cv.addEventListener("click", ev => {
   updateHover(c);
   showHoverBar();
 
-  if (mode === "pick_scan") {
+  if (mode === "pick_scan" || mode === "pick_skill") {
+    const pu = pickUnit ? byId(pickUnit) : null;
     mode = "idle";
-    const done = act({ type: "skill", uid: pickUnit, x, y });
+    if (!pu) return;
+    const done = castSkillAt(pu, x, y);
     defaultHint();
     return done;
   }
   const u = unitAt(x, y);
   const su = sel ? byId(sel) : null;
 
-  if (u && u.side === "h" && su && (su.targets || []).indexOf(u.uid) >= 0) {
-    return act({ type: "attack", uid: su.uid, target: u.uid });
+  if (u && u.side === "h" && su && su.side === "z" && !su.mother) {
+    const k = su.kind;
+    if (["ripper", "spitter", "skitter", "weaver"].indexOf(k) >= 0) {
+      return castSkillAt(su, u.x, u.y);
+    }
+    Snd.err(); flash("丧尸没有普通攻击，先按 F 使用技能"); return;
   }
   const coc = cocoonAt(x, y);
   if (u && u.side === "z") {
@@ -2607,118 +3257,155 @@ function cocoonLater() {
   act({ type: "cocoon", choice: "later", x: c.x, y: c.y });
 }
 
-function openCocoon(p) {
-  const coc = cocoonAt(p.x, p.y);
-  if (!coc) return;
-  curCocoon = { x: p.x, y: p.y };
-  const maxLvl = S.meta.max_lvl || 3;
-  const zs = S.units.filter(u => u.side === "z" && !u.mother)
-    .sort((a, b) => a.uid - b.uid);
-  const up = zs.filter(u => (u.lvl || 1) < maxLvl);
-  const stepper = p.uid ? byId(p.uid) : null;
-  // 新丧尸要钻到茧旁边：找一个没墙、没人的邻格
-  const canSpawn = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]]
-    .some(([dx, dy]) => {
-      const x = p.x + dx, y = p.y + dy;
-      return x >= 0 && y >= 0 && x < S.w && y < S.h && S.grid[y][x] !== 2 && !unitAt(x, y);
-    });
-
+async function openCocoon(p) {
+  const x = +p.x, y = +p.y;
+  const hasOffer = S.pending && S.pending.x === x && S.pending.y === y &&
+    Array.isArray(S.pending.offer) && S.pending.offer.length === 3;
+  if (!hasOffer) {
+    await act({ type: "cocoon_offer", x: x, y: y, uid: p.uid || 0 });
+    return;
+  }
+  curCocoon = { x: x, y: y };
+  const offer = S.pending.offer;
+  const life = S.pending.life === undefined ? 8 : S.pending.life;
+  const colorOf = (o) => o.kind === "exp" ? "#ffd166" : o.kind === "zombie" ? "#8ef0bb" :
+    o.kind === "upgrade" ? "#5ecbe8" : (ROT.RARITY[(ROT.RELICS[o.relic] || {}).r || 0] || {}).color || "#c99bff";
   const sheet = document.getElementById("sheet");
-  openOverlay("cocoon");
-  sheet.innerHTML = `
+  setSheet(`
     <h1>尸<em>茧</em></h1>
-    <p class="sub">${stepper ? `【${stepper.name}】踩碎了一层干壳，里面还有东西在动。` : "一层半透明的干壳，里面还有东西在动。"}
-      它还能撑 ${coc.life} 回合：孵一只新的丧尸，或者让某只丧尸吞掉它升一级。</p>
-
-    <div class="grp" id="cocoonHatch"><label>① 孵化 · 选一只新的（出生在茧旁，Lv${(S.mother && S.mother.hatch_lvl) || 1}）</label>
-      <div class="lib">
-        ${Object.entries(S.meta.ztypes).map(([k, v]) => {
-          const own = (S.unlocked || []).includes(k);
-          const dis = !own || !canSpawn;
-          const lv1 = (v.levels || [])[0] || v;
-          return `<div class="opt ${own ? "own" : "no"}" data-hatch="${k}"
-              style="${dis ? "opacity:.34;pointer-events:none" : "cursor:pointer"}">
-            <b style="color:${v.color}">${v.name}${own ? "" : " 🔒"}</b>
-            <small>HP <b class="st-hp">${lv1.hp}</b> · 攻 <b class="st-atk">${lv1.atk}</b> · 射程 <b class="st-rng">${lv1.rng}</b> · 视野 <b class="st-sight">${lv1.sight}</b><br>
-            ${own ? v.blurb : `母巢 Lv${v.unlock_lvl} 时解锁`}</small>
-          </div>`;
-        }).join("")}
-      </div>
-      ${canSpawn ? "" : `<div class="tag" style="margin-top:8px;color:#ff9f43">茧的周围挤满了，没地方钻出来</div>`}
+    <p class="sub">壳里浮出三种东西。三选一，越靠左越容易出好东西；剩下两样会随茧一起烂掉。它还能撑 ${life} 回合。</p>
+    <div class="opts cocoon-opts">
+      ${offer.map((o) => `<div class="opt" data-copt="${o.id}" style="cursor:pointer;border-color:${colorOf(o)}55">
+        <b style="color:${colorOf(o)}">${o.title}</b>
+        <small>${o.desc}</small>
+      </div>`).join("")}
     </div>
-
-    <div class="grp" id="cocoonUp"><label>② 升级 · 喂给已有的丧尸（Lv1 → Lv${maxLvl}，数值永久提升）</label>
-      ${up.length ? `<div class="opts">${up.map(u => {
-        const lv = u.lvl || 1;
-        const cur = ((S.meta.ztypes[u.kind] || {}).levels || [])[lv - 1] || u;
-        const nx = ((S.meta.ztypes[u.kind] || {}).levels || [])[lv] || u;
-        return `<div class="opt" data-up="${u.uid}" style="cursor:pointer">
-          <b style="color:${u.color}">${u.name} <span class="tag">Lv${lv} → Lv${lv + 1}</span></b>
-          <small>HP <b class="st-hp">${u.hp}/${u.max_hp}</b> → <b class="st-up">${nx.hp}</b><br>
-          攻 <b class="st-atk">${u.atk}</b> → <b class="st-up">${nx.atk}</b> ·
-          射程 <b class="st-rng">${u.rng}</b> → <b class="st-up">${nx.rng}</b> ·
-          视野 <b class="st-sight">${u.sight}</b> → <b class="st-up">${nx.sight}</b></small>
-        </div>`;
-      }).join("")}</div>`
-        : `<div class="tag">所有丧尸都到 Lv${maxLvl} 了，这枚茧只能用来孵新的。</div>`}
-    </div>
-
-    <div style="margin-top:6px; display:flex; gap:10px; align-items:center">
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
       <button id="cocLater">稍后再说（茧留在地上）</button>
-      <span class="tag">剩 ${coc.life} 回合，过期就烂掉</span>
-    </div>`;
-
-  sheet.querySelectorAll("[data-hatch]").forEach(n => {
+      <span class="tag">剩 ${life} 回合，过期就烂掉</span>
+    </div>`, "fwd");
+  sheet.querySelectorAll("[data-copt]").forEach((n) => {
     n.onclick = () => {
       const c = curCocoon; curCocoon = null;
-      closeOverlay(); Snd.hatch();
-      act({ type: "cocoon", choice: "hatch", x: c.x, y: c.y, kind: n.dataset.hatch });
+      closeOverlay(); Snd.click();
+      act({ type: "cocoon", x: c.x, y: c.y, option: n.dataset.copt });
     };
   });
-  sheet.querySelectorAll("[data-up]").forEach(n => {
-    n.onclick = () => {
-      const c = curCocoon; curCocoon = null;
-      closeOverlay(); Snd.reinforce();
-      act({ type: "cocoon", choice: "upgrade", x: c.x, y: c.y, uid: +n.dataset.up });
-    };
-  });
-  document.getElementById("cocLater").onclick = () => { Snd.click(); cocoonLater(); };
+  document.getElementById("cocLater").onclick = () => {
+    const c = curCocoon; curCocoon = null;
+    closeOverlay(); Snd.click();
+    if (c) act({ type: "cocoon", x: c.x, y: c.y, option: "later" });
+  };
 
-  // 教程第 3 / 4 课：尸茧面板里分别圈出「孵化」或「升级」，另一栏先锁住
-  if (S.tut && (S.tut.i === 2 || S.tut.i === 3)) {
-    const wantHatch = S.tut.i === 2;
-    const hatch = document.getElementById("cocoonHatch");
-    const up = document.getElementById("cocoonUp");
-    const sec = wantHatch ? hatch : up;
-    const other = wantHatch ? up : hatch;
-    if (other) other.classList.add("tut-locked");
-    const card = wantHatch
-      ? (hatch && hatch.querySelector(".opt.own"))
-      : (up && up.querySelector(".opt[data-up]"));
-    if (card && sec) {
-      card.classList.add("tut-focus");
+  // 教程第 4 课：三选一，不锁定具体卡片，只提示“随便选一张”
+  if (S.tut && S.tut.i === 3) {
+    const opts = sheet.querySelector(".opts");
+    if (opts) {
       const tip = document.createElement("div");
       tip.className = "tut-focus-tip";
-      tip.textContent = wantHatch ? "点这里孵化 ↓" : "点这里升级 ↓";
-      sec.insertBefore(tip, sec.firstChild);
-      try { sec.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+      tip.textContent = "三选一，随便选一张 ↓";
+      opts.parentNode.insertBefore(tip, opts);
     }
   }
+  openOverlay("cocoon");
 }
 
-let sheetView = "";     // 当前弹层：menu | start | result | settings | credits | cocoon | pause | confirm | stage | mutation | tut | tutf
-let settingsFrom = "menu";   // 设置页从哪进来的，Esc/返回要回到那
+let sheetView = "";     // 当前弹层
+let settingsFrom = "menu";
+
+// ── 弹层换页动画 ─────────────────────────────────────
+// 所有菜单都复用同一个 #sheet。setSheet() 换内容：
+// · 弹层已开着 → 旧内容克隆成“残影”向后退场，新内容从行进方向滑入；
+// · 弹层还没开 → 只备好内容，等 openOverlay() 播一次整体浮起。
+// 方向：fwd = 深入一层（从右来），back = 返回上层（从左来）。
+const REDUCE_MOTION = () =>
+  !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+let pendingSheetEnter = "";
+let overlayCloseTimer = 0;
+let sheetEnterTimer = 0;
+
+function setSheet(html, dir) {
+  dir = dir === "back" ? "back" : "fwd";
+  const sheet = document.getElementById("sheet");
+  const overlay = document.getElementById("overlay");
+  const shown = overlay.classList.contains("on") && !overlay.classList.contains("closing");
+  if (!shown || !sheet.firstElementChild) {
+    sheet.innerHTML = html;
+    pendingSheetEnter = "open";
+    return;
+  }
+  if (!REDUCE_MOTION()) makeSheetGhost(dir);
+  sheet.innerHTML = html;
+  playSheetEnter(dir);
+}
+
+function makeSheetGhost(dir) {
+  const sheet = document.getElementById("sheet");
+  const overlay = document.getElementById("overlay");
+  const rect = sheet.getBoundingClientRect();
+  const base = overlay.getBoundingClientRect();
+  const old = overlay.querySelector(".sheet-ghost");
+  if (old) old.remove();                       // 连点时不叠多层残影
+  const ghost = document.createElement("div");
+  ghost.className = "sheet-ghost" + (dir === "back" ? " back" : "");
+  ghost.style.left = (rect.left - base.left + overlay.scrollLeft) + "px";
+  ghost.style.top = (rect.top - base.top + overlay.scrollTop) + "px";
+  ghost.style.width = rect.width + "px";
+  ghost.innerHTML = sheet.innerHTML;
+  ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));  // 不留重复 id
+  ghost.setAttribute("aria-hidden", "true");
+  overlay.appendChild(ghost);
+  setTimeout(() => ghost.remove(), 260);
+}
+
+function playSheetEnter(kind) {
+  const sheet = document.getElementById("sheet");
+  sheet.classList.remove("vt-in-open", "vt-in-fwd", "vt-in-back");
+  if (REDUCE_MOTION()) return;
+  void sheet.offsetWidth;                      // 强制重排，同一帧内也能重播
+  sheet.classList.add("vt-in-" + kind);
+  clearTimeout(sheetEnterTimer);
+  sheetEnterTimer = setTimeout(() => {
+    sheet.classList.remove("vt-in-open", "vt-in-fwd", "vt-in-back");
+  }, 560);
+}
+
 function openOverlay(view) {
   sheetView = view || "";
-  document.getElementById("overlay").classList.add("on");
+  const overlay = document.getElementById("overlay");
+  if (overlayCloseTimer) { clearTimeout(overlayCloseTimer); overlayCloseTimer = 0; }
+  const wasClosing = overlay.classList.contains("closing");
+  overlay.classList.remove("closing");         // 关闭途中又被叫起来，取消收起
+  const wasOn = overlay.classList.contains("on");
+  overlay.classList.add("on");
+  if (wasClosing) {                            // 保持当前可见度，避免闪一下全黑
+    overlay.classList.add("no-fade");
+    setTimeout(() => overlay.classList.remove("no-fade"), 300);
+  }
   closeSheets();     // 弹层出现时收起手机抽屉，避免遮罩叠遮罩
   hideHoverBar();
   hideTutGuide();
+  if (pendingSheetEnter) {
+    playSheetEnter(pendingSheetEnter);
+    pendingSheetEnter = "";
+  } else if (!wasOn && !wasClosing) {
+    playSheetEnter("open");
+  }
 }
 function closeOverlay() {
-  document.getElementById("overlay").classList.remove("on");
+  const overlay = document.getElementById("overlay");
   sheetView = "";
+  pendingSheetEnter = "";
   hideTutGuide();
+  if (!overlay.classList.contains("on")) return;
+  overlay.classList.remove("on");
+  if (REDUCE_MOTION()) { overlay.classList.remove("closing"); return; }
+  overlay.classList.add("closing");            // 遮罩淡出后再收 display
+  clearTimeout(overlayCloseTimer);
+  overlayCloseTimer = setTimeout(() => {
+    overlayCloseTimer = 0;
+    overlay.classList.remove("closing");
+  }, 220);
 }
 const overlayOpen = () => document.getElementById("overlay").classList.contains("on");
 
@@ -2750,11 +3437,12 @@ function openSheet(name) {
 // ── 主菜单 ──────────────────────────────────────────
 async function showMenu(note) {
   await loadProfile();
+  Bgm.menu();                 // 主界面音乐（已在放就不重头播）
   const p = PROF || { biomass: 0, runs: 0, wins: 0, best_infected: 0, has_run: false, run: null, version: "", build: "" };
   const run = p.has_run ? p.run : null;
   const sheet = document.getElementById("sheet");
 
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1>腐<em>潮</em></h1>
       <div class="menu" style="margin-top:30px">
@@ -2767,7 +3455,7 @@ async function showMenu(note) {
         ${note ? `<div class="foot" style="color:var(--warn)">${note}</div>` : ""}
       </div>
       <div class="ver"><span class="dot"></span><b>v${p.version || "dev"}</b><em>· 早期开发版</em><em>build ${p.build || "—"}</em></div>
-    </div>`;
+    </div>`, "back");
 
   sheet.querySelectorAll("[data-go]").forEach(n => {
     n.onclick = () => {
@@ -2803,9 +3491,10 @@ async function resumeGame() {
     closeOverlay();
     closeSheets();
     resize(); fitView(); paint(); defaultHint(); setIdleBar();
+    Bgm.battle(S.map);                        // 读档后接着当前层播战斗曲
     if (isMobile()) showHintOnce(5000);
     Snd.turn();
-    if (S.stage_clear) showStageClear();     // 上次是"本层肃清"时退出的，接着弹层间面板
+    if (S.stage_clear) showStageClear(true); // 上次是"本层肃清"时退出的，接着弹层间面板
     else if (S.mutation) showMutation();     // 上次停在突变层
   } catch (e) {
     Snd.err();
@@ -2818,17 +3507,17 @@ async function resumeGame() {
 // ── 制作人名单 ──────────────────────────────────────
 function showCredits() {
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1 style="font-size:26px">制作<em>人名单</em></h1>
       <div class="empty">暂时无法查看</div>
       <button id="back">← 返回主菜单</button>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("back").onclick = () => { Snd.click(); showMenu(); };
   openOverlay("credits");
 }
 
-// ── 设置（音效音量）──────────────────────────────────
+// ── 设置（音量 / 静音）────────────────────────────────
 // backTo 省略时返回主菜单；从暂停菜单进来则传 showPause
 function showSettings(backTo) {
   const sheet = document.getElementById("sheet");
@@ -2836,12 +3525,12 @@ function showSettings(backTo) {
   const back = typeof backTo === "function" ? backTo : showMenu;
   const backLabel = typeof backTo === "function" ? "← 返回暂停菜单" : "← 返回主菜单";
   settingsFrom = typeof backTo === "function" ? "pause" : "menu";
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1 style="font-size:26px">设<em>置</em></h1>
-      <p class="sub">音效由程序实时合成，可随时调节。</p>
+      <p class="sub">音效与背景音乐共用这个总音量，音乐本身已压低。</p>
       <div class="grp">
-        <label>音效音量</label>
+        <label>总音量</label>
         <div class="volrow">
           <input type="range" class="rng" id="vol" min="0" max="100" step="1"
                  value="${pct}" style="--p:${pct}%">
@@ -2854,7 +3543,7 @@ function showSettings(backTo) {
         <button id="muteBtn">${Snd.muted ? "当前已静音 · 点此恢复" : "当前有声 · 点此静音"}</button>
       </div>
       <button id="back">${backLabel}</button>
-    </div>`;
+    </div>`, "fwd");
 
   const inp = document.getElementById("vol");
   const txt = document.getElementById("volTxt");
@@ -2879,6 +3568,7 @@ function showSettings(backTo) {
     document.getElementById("btnMute").textContent = Snd.muted ? "🔇" : "♪";
     document.getElementById("muteBtn").textContent =
       Snd.muted ? "当前已静音 · 点此恢复" : "当前有声 · 点此静音";
+    Bgm.applyVolume();
     if (!Snd.muted) Snd.click();
   };
   document.getElementById("back").onclick = () => {
@@ -2893,7 +3583,7 @@ function showPause() {
   if (!S) return;
   const m = S.map || { name: "", i: 0, layer: 0, layers: 1 };
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1>暂<em>停</em></h1>
       <p class="sub">${m.name} ${m.i + 1}-${m.layer + 1} · 第 ${S.turn}/${S.turns_total} 回合
@@ -2905,7 +3595,7 @@ function showPause() {
         <div class="mi" data-go="save"><b>保存并退出</b></div>
       </div>
       <div class="foot">每一步都会自动存档，「保存并退出」只是确保落盘再离开。</div>
-    </div>`;
+    </div>`, "back");
   sheet.querySelectorAll("[data-go]").forEach(n => {
     n.onclick = () => {
       const go = n.dataset.go;
@@ -2923,7 +3613,7 @@ function showPause() {
 function showGiveUp() {
   const m = S.map || { name: "", i: 0, layer: 0, run_layers: 1, depth: 0 };
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1 style="font-size:26px">放弃<em>远征</em></h1>
       <p class="sub">${m.name} ${m.i + 1}-${m.layer + 1} · 已深入 ${m.depth + 1}/${m.run_layers} 层</p>
@@ -2934,7 +3624,7 @@ function showGiveUp() {
         <button class="pri" id="yes" style="flex:1">确定结束</button>
         <button id="no" style="flex:1">再想想</button>
       </div>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("yes").onclick = () => { Snd.err(); closeOverlay(); act({ type: "abandon" }); };
   document.getElementById("no").onclick = () => { Snd.click(); showPause(); };
   openOverlay("confirm");
@@ -2951,26 +3641,62 @@ async function saveAndQuit() {
 }
 
 // ── 层间过渡（撑满一层的回合数）──────────────────────
-function showStageClear() {
+// 每层通过时的「层结算」：通过的是哪一层、母巢剩多少血 / 几级、现在手里几枚生物质。
+function showStageClear(quiet) {
   if (!S || S.over) return;
+  if (!quiet) Snd.win();     // 通过一层的四音上行；读档接着弹时不响
   const m = S.map;
-  const last = (m.depth + 1) >= m.run_layers;
+  const mom = S.mother || {};
+  const total = m.run_layers || 10;
+  const done = Math.min(total, (m.depth || 0) + 1);   // 刚通过的层 = 第 N 层
+  const last = done >= total;
   const maps = (S.meta && S.meta.maps) || [];
   const nextMap = (m.layer + 1 < m.layers) ? null : maps[m.i + 1] || null;
-  const nextName = nextMap ? nextMap.name : (m.layer + 1 < m.layers ? m.name : "城市心脏");
-  const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
-    <div class="mn">
-      <h1>${last ? "最后一<em>层</em>" : "本层<em>肃清</em>"}</h1>
-      <p class="sub">${m.name} ${m.i + 1}-${m.layer + 1} · 撑过 ${S.turns_total} 回合
-        · 累计感染 ${S.infected} 人 · 母巢 Lv${(S.mother && S.mother.lvl) || 1}</p>
-      <div class="grp">
-        <label>层间休整</label>
-        <div class="tag" style="line-height:1.85">
-          丧尸回满生命，永久 <b style="color:#ffd166">+1 攻</b> ·
-          <b style="color:#ffd166">+16% 生命上限</b><br>
-          母巢 <b style="color:#b47cff">+4 生命上限</b> 并回满；阵亡缺口由母巢补产（越深，补出的等级越高）
+  const gain = (S.meta && S.meta.layer_clear_bio) || 0;
+
+  const hpMax = Math.max(1, Math.round(mom.max_hp || 0));
+  const hp = Math.max(0, Math.min(hpMax, Math.round(mom.hp || 0)));
+  const hpPct = hp / hpMax * 100;
+  const lvl = mom.lvl || 1;
+  const exp = Math.max(0, mom.exp || 0);
+  const expNeed = Math.max(1, mom.exp_need || (10 + 8 * lvl));
+
+  // 全远征进度条：已通过的层亮着，刚通过的那层呼吸
+  let track = "";
+  for (let i = 0; i < total; i++) {
+    track += `<i class="${i < done - 1 ? "done" : i === done - 1 ? "now" : ""}"></i>`;
+  }
+
+  setSheet(`
+    <div class="mn st${last ? " last" : ""}">
+      <div class="kick">STAGE CLEAR <em>层结算</em></div>
+      <h1>第 <em>${done}</em> 层通过 <span class="of">/ ${total} 层</span></h1>
+      <p class="st-where">通过 <b>${m.name}</b> · ${m.i + 1}-${m.layer + 1}${m.sub ? ` · ${m.sub}` : ""}</p>
+      <div class="st-track">${track}</div>
+      <div class="st-grid">
+        <div class="st-cell hp">
+          <small>母巢剩余血量</small>
+          <b>${hp}<em>/ ${hpMax}</em></b>
+          <div class="st-bar${hpPct <= 30 ? " low" : ""}"><i style="width:${hpPct.toFixed(1)}%"></i></div>
+          <span class="note">${mom.name || "母巢"} · 休整后回满</span>
         </div>
+        <div class="st-cell">
+          <small>母巢等级</small>
+          <b>Lv${lvl}</b>
+          <span class="note">经验 ${exp} / ${expNeed}</span>
+        </div>
+        <div class="st-cell bio">
+          <small>当前生物质</small>
+          <b>${S.biomass || 0}</b>
+          <span class="note">${gain ? `本层 +${gain} 已入账` : "本局货币"}</span>
+        </div>
+      </div>
+      <div class="st-line">撑过 <b>${S.turns_total}</b> 回合 · 累计感染 <b>${S.infected}</b> 人
+        · 出征丧尸 <b>${teamCount()}</b>${S.team_cap ? `/${S.team_cap}` : ""}</div>
+      <div class="st-rest">
+        <label>层间休整</label>
+        <div>丧尸回满生命，永久 <b>+1 攻</b> · <b>+16% 生命上限</b>；
+          母巢 <b>+4 生命上限</b> 并回满，阵亡缺口由母巢补产（越深补出的等级越高）。</div>
       </div>
       <button class="pri" id="next" style="padding:11px 26px;font-size:15px">
         ${last ? "沉入城市心脏" : "深入下一层 →"}</button>
@@ -2978,9 +3704,11 @@ function showStageClear() {
         ${last ? "最后一层。撑过它，这次远征就赢了。" :
           nextMap
             ? `进入新地图：<b style="color:#5ecbe8">${nextMap.name}</b> ${nextMap.sub}`
-            : `前方：${nextName} · 第 ${m.layer + 2}/${m.layers} 层`}
+            : m.layer + 1 < m.layers
+              ? `前方：${m.name} · 第 ${m.layer + 2}/${m.layers} 层`
+              : `前方：城市心脏 · 第 1/${m.layers} 层`}
       </div>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("next").onclick = () => {
     Snd.turn(); closeOverlay();
     act({ type: "advance" });
@@ -3028,7 +3756,7 @@ function showMutation() {
     </div>`;
   }).join("");
 
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1>突<em>变</em></h1>
       <p class="sub">${mu.from} 肃清后 · 本局生物质 <b style="color:#ffd166">${S.biomass}</b>
@@ -3038,7 +3766,7 @@ function showMutation() {
         <button class="pri" id="mutDone" style="padding:10px 22px">结束突变，继续深入 →</button>
         <span class="tag">下一站：${mu.next.name} ${mu.next.layer}/${mu.next.layers} 层</span>
       </div>
-    </div>`;
+    </div>`, "fwd");
 
   sheet.querySelectorAll("[data-mut]").forEach(n => {
     n.onclick = () => {
@@ -3063,10 +3791,21 @@ function showMutation() {
 // 落地时是一条浮在画面下方的对话框；点「确定」后等比缩小 + 平移到左上角，
 // 换成一块小任务框。目标一达成就自动翻课：下方对话框直接弹出下一课的任务，
 // 不再需要点「下一课」按钮（按钮只在等不住时用来跳过那段停留）。
-let tutUi = { i: -1, wide: true, adv: false };
+let tutUi = { i: -1, wide: true, adv: false, stage: -1 };
 let tutFlight = 0;          // 动画世代号，换课时作废还没跑完的定时器
 let tutAdvTimer = 0;        // 达成后自动翻课的定时器
 const TUT_ADV_MS = 1100;    // 达成后停多久再翻课（留出看"已完成"和听提示音的时间）
+
+// 第 2 课拆成三段：0 还没命中；1 已命中、该结束回合；2 技能已恢复、该补刀；3 目标已死
+function tutLesson2Stage() {
+  const t = S && S.tut;
+  if (!t || t.i !== 1 || t.done) return -1;
+  if (!t.ripped) return 0;
+  const tgt = byId(t.target_uid);
+  if (!tgt || tgt.hp <= 0) return 3;
+  const z = S.units.find((u) => u.kind === "ripper" && u.side === "z" && !u.mother);
+  return z && z.skill_used ? 1 : 2;
+}
 
 function tutAdvClear() {
   if (tutAdvTimer) { clearTimeout(tutAdvTimer); tutAdvTimer = 0; }
@@ -3079,12 +3818,12 @@ function renderTut() {
 
   if (!t) {
     if (tutUi.i !== -1) {
-      tutFlight++; tutAdvClear();
+      tutFlight++; tutAdvClear(); hideRewardToast();
       box.classList.remove("on", "docked", "done");
       box.style.transition = "none";
       box.style.transform = "none";
       box.style.opacity = "1";
-      tutUi = { i: -1, wide: true, adv: false };
+      tutUi = { i: -1, wide: true, adv: false, stage: -1 };
     }
     return;
   }
@@ -3093,8 +3832,8 @@ function renderTut() {
   if (tutUi.i !== t.i) {
     const hadLesson = tutUi.i >= 0;                  // 不是第一次进课
     const wasDocked = hadLesson && !tutUi.wide;      // 上一课已经收在左上角
-    const gen = ++tutFlight; tutAdvClear();
-    tutUi = { i: t.i, wide: true, adv: false };
+    const gen = ++tutFlight; tutAdvClear(); hideRewardToast();
+    tutUi = { i: t.i, wide: true, adv: false, stage: -1 };
     box.classList.remove("docked", "done");
     box.classList.add("on");
     box.style.transition = "none";
@@ -3130,7 +3869,33 @@ function renderTut() {
     }
   }
 
+  // 第 2 课进入"该结束回合 / 该补刀"阶段时，换掉提示文案，并把箭头指向下一步
+  if (t.i === 1) {
+    const st = tutLesson2Stage();
+    if (st !== tutUi.stage) {
+      tutUi.stage = st;
+      const g = document.getElementById("tbG");
+      const h = document.getElementById("tbH");
+      const mg = document.getElementById("tmG");
+      if (st === 1) {
+        g.textContent = "目标：先结束回合";
+        h.textContent = "撕裂者每回合只能放一次技能。点右下角【结束回合】（手机底栏），下一回合再补一刀。";
+        mg.textContent = "先结束回合";
+      } else if (st === 2) {
+        g.textContent = "目标：再撕裂一次";
+        h.textContent = "技能已恢复。选中撕裂者，按 F 或直接点那名市民，把它杀死。";
+        mg.textContent = "再撕裂一次";
+      } else {
+        g.textContent = `目标：${t.goal_text}`;
+        h.textContent = t.hint;
+        mg.textContent = t.goal_text;
+      }
+      if (st === 1 || st === 2) showTutGuide(7000);
+    }
+  }
+
   // 完成态是随时变的，单独同步
+  if (t.done) hideTutGuide();
   box.classList.toggle("done", !!t.done);
 
   // 目标一达成就自动往下走，不给"再点一下按钮"这种事
@@ -3142,6 +3907,10 @@ function renderTut() {
     const tick = () => {
       tutAdvTimer = 0;
       if (!S || !S.tut || S.tut.i !== course || !S.tut.done) return;
+      // 尸茧奖励提示还在显示/渐隐：等它走完再翻课
+      if (rewardToastUntil && Date.now() < rewardToastUntil) { tutAdvTimer = setTimeout(tick, 200); return; }
+      // 酸液还在播：等它淡完再翻课，别把 2 秒特效截断、也别带进下一课
+      if (anims.some(a => a.k === "acid")) { tutAdvTimer = setTimeout(tick, 200); return; }
       // 感染物介绍框还开着：等玩家看完再翻课
       if (relicIntroShowing) { tutAdvTimer = setTimeout(tick, 400); return; }
       // 局内面板开着（暂停 / 尸茧 / 确认）就先等它关掉，别把玩家的面板顶了
@@ -3215,18 +3984,28 @@ function tutGuideTarget() {
   }
 
   if (S.tut.i === 1) {
+    if (tutLesson2Stage() === 1) {
+      const el = document.getElementById(isMobile() ? "mEnd" : "btnEnd");
+      return el && el.getClientRects().length ? { el: el } : null;
+    }
+    const civ = S.units.find((u) => u.uid === S.tut.target_uid) || civilian;
     if (!actor) {
       const u = zs.find((x) => x.kind === "ripper") || zs[0];
       return u ? { unit: u } : null;
     }
-    if (!civilian) return { unit: actor };
-    if ((actor.targets || []).indexOf(civilian.uid) >= 0) return { unit: civilian };
+    if (!civ) return { unit: actor };
+    if ((actor.targets || []).indexOf(civ.uid) >= 0) return { unit: civ };
     const adj = (actor.reach || []).find(([x, y]) =>
-      Math.abs(x - civilian.x) + Math.abs(y - civilian.y) === 1);
-    return adj ? { cell: adj } : { unit: civilian };
+      Math.abs(x - civ.x) + Math.abs(y - civ.y) === 1);
+    return adj ? { cell: adj } : { unit: civ };
   }
 
-  if (S.tut.i === 2 || S.tut.i === 3) {
+  if (S.tut.i === 2) {
+    // 第 3 课不放引导箭头：目标框和「提示」文字已经说清楚了
+    return null;
+  }
+
+  if (S.tut.i === 3) {
     const coc = (S.cocoons || [])[0];
     if (coc) return { cell: [coc.x, coc.y] };
     if (civilian) return { unit: civilian };
@@ -3251,19 +4030,23 @@ function tutGuideLabel(t) {
   if (!t || !S || !S.tut) return "";
   const i = S.tut.i;
   if (i === 0) return t.unit ? "点它选中" : "点蓝格移动";
-  if (i === 1) return t.unit && t.unit.side === "h" ? "点它攻击" : "先走到这里";
-  if (i === 2 || i === 3) {
-    return t.unit && t.unit.side === "h" ? "点它攻击" : "走到尸茧上";
+  if (i === 1) {
+    if (t.el) return "点这里结束回合";
+    if (t.unit && t.unit.side === "h") return "点它用技能";
+    if (t.unit) return "先点撕裂者";
+    return "先走到这里";
   }
+  if (i === 2) return "";
+  if (i === 3) return t.unit && t.unit.side === "h" ? "点它用技能" : "走到尸茧上";
   if (i === 5) return "走过去捡起";
   return "";
 }
 
-/** 第 2/3/4 课：贴到市民就提示攻击；第 3/4 课击杀后提示走上尸茧 */
+/** 第 2/4 课：贴到市民就提示攻击；第 4 课击杀后提示走上尸茧（第 3 课不用箭头） */
 function maybeTutorialAttackGuide() {
   if (!S || !S.tut || S.tut.done) return;
-  if ([1, 2, 3].indexOf(S.tut.i) < 0) return;
-  if ((S.tut.i === 2 || S.tut.i === 3) && (S.cocoons || []).length) {
+  if ([1, 3].indexOf(S.tut.i) < 0) return;
+  if (S.tut.i === 3 && (S.cocoons || []).length) {
     showTutGuide(5000);
     return;
   }
@@ -3316,13 +4099,17 @@ function tutPrompt() {
     flash(isMobile() ? "点底栏正在发光的「母巢」，再点「发动」" : "点左侧正在发光的「发动」按钮");
     return;
   }
+  if (t.i === 2) {
+    flash("选中喷吐者，点一名市民喷吐；十字范围会同时酸蚀旁边的人");
+    return;
+  }
   showTutGuide(6000);
 }
 
 /** 只在"需要"时露几秒：进课时自动露一次，或玩家点提示按钮 */
 function showTutGuide(ms) {
   if (!S || !S.tut || S.tut.done || S.over) return;
-  if (!tutGuideTarget()) return;      // 没有地图目标就不显示，避免指向 UI
+  if (!tutGuideTarget()) { hideTutGuide(); return; }   // 没有目标就不显示
   const d = ms || 6000;
   tutGuideUntil = Date.now() + d;
   clearTimeout(tutGuideTimer);
@@ -3344,19 +4131,22 @@ function updateTutGuide() {
   const p = t ? tgTargetPoint(t) : null;
   if (!p) { svg.classList.remove("on"); return; }
 
-  // 只在地图范围内、且不被教程提示框挡住时才画
-  const cr = cv.getBoundingClientRect();
-  if (p.x < cr.left + 6 || p.x > cr.right - 6 ||
-      p.y < cr.top + 6 || p.y > cr.bottom - 6) {
-    svg.classList.remove("on");
-    return;
-  }
-  const box = document.getElementById("tutBox");
-  if (box && box.classList.contains("on")) {
-    const br = box.getBoundingClientRect();
-    if (p.x >= br.left && p.x <= br.right && p.y >= br.top && p.y <= br.bottom) {
+  const isUi = !!t.el;
+  // 地图目标才做边界/遮挡检查；UI 按钮可以画到 canvas 外（SVG 是全屏 fixed）
+  if (!isUi) {
+    const cr = cv.getBoundingClientRect();
+    if (p.x < cr.left + 6 || p.x > cr.right - 6 ||
+        p.y < cr.top + 6 || p.y > cr.bottom - 6) {
       svg.classList.remove("on");
       return;
+    }
+    const box = document.getElementById("tutBox");
+    if (box && box.classList.contains("on")) {
+      const br = box.getBoundingClientRect();
+      if (p.x >= br.left && p.x <= br.right && p.y >= br.top && p.y <= br.bottom) {
+        svg.classList.remove("on");
+        return;
+      }
     }
   }
 
@@ -3381,15 +4171,28 @@ function updateTutGuide() {
   core.setAttribute("cx", p.x.toFixed(1)); core.setAttribute("cy", p.y.toFixed(1));
 
   const label = document.getElementById("tgLabel");
+  const bg = document.getElementById("tgLabelBg");
   const txt = tutGuideLabel(t);
   label.textContent = txt;
   if (txt) {
-    const ly = p.y - p.r - 12 < 18 ? p.y + p.r + 20 : p.y - p.r - 12;
-    label.setAttribute("x", p.x.toFixed(1));
+    const ly = isUi ? a.y - 12
+      : (p.y - p.r - 12 < 18 ? p.y + p.r + 20 : p.y - p.r - 12);
+    const w = Math.max(34, txt.length * 13 + 14);
+    let bx = p.x - w / 2;
+    bx = Math.max(6, Math.min(window.innerWidth - w - 6, bx));
+    label.setAttribute("x", (bx + w / 2).toFixed(1));
     label.setAttribute("y", ly.toFixed(1));
     label.style.display = "";
+    if (bg) {
+      bg.style.display = "";
+      bg.setAttribute("x", bx.toFixed(1));
+      bg.setAttribute("y", (ly - 15).toFixed(1));
+      bg.setAttribute("width", w.toFixed(1));
+      bg.setAttribute("height", "22");
+    }
   } else {
     label.style.display = "none";
+    if (bg) bg.style.display = "none";
   }
   svg.classList.add("on");
 }
@@ -3503,12 +4306,15 @@ function tutNext() {
   tutFlight++; tutAdvClear();
   Snd.click();
   if (t.last) { showTutFinish(); return; }
+  // 手动跳过时酸液还没淡完：清掉，别让它画到下一课的地图上
+  anims = anims.filter(a => a.k !== "acid");
+  hideRewardToast();             // 跳过时奖励提示也一起收掉
   act({ type: "tut_next" });     // 保留现有丧尸位置，只铺下一课的新元素
 }
 
 function showTutFinish() {
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1 style="font-size:26px">教程<em>结束</em></h1>
       <p class="sub">六节课都过了。真正的远征里还有这些东西，边打边学就行。</p>
@@ -3521,7 +4327,7 @@ function showTutFinish() {
         <button class="pri" id="go" style="padding:10px 22px">开始真正的远征 →</button>
         <button id="back">← 主菜单</button>
       </div>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("go").onclick = () => { Snd.click(); showStart(); };
   document.getElementById("back").onclick = () => { Snd.click(); showMenu(); };
   openOverlay("tutf");
@@ -3531,7 +4337,7 @@ function showTutFail() {
   const t = (S && S.tut) || { i: 0, name: "教程" };
   const gave = !!(S && S.abandoned);
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="mn">
       <h1 style="font-size:24px">${gave ? "离开<em>教程</em>" : "母巢<em>倒下</em>了"}</h1>
       <p class="sub">${gave ? "你放弃了这一课。" : "教程里规则也一样：母巢被打死就重来。"}这一课是「${t.name.replace(/^第\s*\d+\s*课\s*·\s*/, "")}」。</p>
@@ -3539,7 +4345,7 @@ function showTutFail() {
         <button class="pri" id="again" style="padding:10px 22px">重打这一课</button>
         <button id="back">← 主菜单</button>
       </div>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("again").onclick = () => { Snd.click(); newGame({ tut: t.i }); };
   document.getElementById("back").onclick = () => { Snd.click(); showMenu(); };
   openOverlay("tutf");
@@ -3557,9 +4363,9 @@ async function showStart() {
     (_, i) => `<i class="${i <= step ? "on" : ""}"></i>`).join("")}</div>`;
   const kick = (t) => `<div class="kick">第 ${step + 1} 步 / 共 ${TOTAL} 步 · ${t}</div>`;
 
-  function render() {
+  function render(dir) {
     if (step === 0) {
-      sheet.innerHTML = `
+      setSheet(`
         <div class="wiz">${bar()}${kick("选母体")}
           <h2>你是一团什么样的菌？</h2>
           <p class="lead">母体不能移动，是这局的核心与败北条件。三种母体技能侧重不同，选一个顺手的。</p>
@@ -3575,9 +4381,9 @@ async function showStart() {
             <button id="tutLink">新手教程</button><span class="grow"></span>
             <button class="pri" id="next"${mSel ? "" : " disabled"}>下一步：难度 →</button>
           </div>
-        </div>`;
+        </div>`, dir || "fwd");
     } else if (step === 1) {
-      sheet.innerHTML = `
+      setSheet(`
         <div class="wiz">${bar()}${kick("选难度")}
           <h2>这次的城市有多难啃？</h2>
           <p class="lead">难度只影响人类数量与质量、每层回合数、开局腐能。母巢的血量和规则都一样。</p>
@@ -3593,12 +4399,12 @@ async function showStart() {
             <button id="prev">← 上一步</button><span class="grow"></span>
             <button class="pri" id="next"${dSel ? "" : " disabled"}>下一步：确认 →</button>
           </div>
-        </div>`;
+        </div>`, dir || "fwd");
     } else {
       const own = Object.entries(Z).filter(([, v]) => (v.unlock_lvl || 0) === 0);
       const rest = Object.entries(Z).filter(([, v]) => (v.unlock_lvl || 0) > 0)
         .sort((a, b) => a[1].unlock_lvl - b[1].unlock_lvl);
-      sheet.innerHTML = `
+      setSheet(`
         <div class="wiz">${bar()}${kick("确认")}
           <h2>准备下潜</h2>
           <p class="lead">开局只有少数几种丧尸形态，其余靠局内把母巢养起来解锁，不用在局外买。</p>
@@ -3621,7 +4427,7 @@ async function showStart() {
             <button id="prev">← 上一步</button><span class="grow"></span>
             <button class="pri" id="go" style="padding:11px 26px;font-size:15px">开始感染</button>
           </div>
-        </div>`;
+        </div>`, dir || "fwd");
     }
     bind();
   }
@@ -3642,9 +4448,9 @@ async function showStart() {
     const tl = document.getElementById("tutLink");
     if (tl) tl.onclick = () => { Snd.click(); closeOverlay(); newGame({ tut: 0 }); };
     const pv = document.getElementById("prev");
-    if (pv) pv.onclick = () => { Snd.click(); step -= 1; render(); };
+    if (pv) pv.onclick = () => { Snd.click(); step -= 1; render("back"); };
     const nx = document.getElementById("next");
-    if (nx) nx.onclick = () => { Snd.click(); step += 1; render(); };
+    if (nx) nx.onclick = () => { Snd.click(); step += 1; render("fwd"); };
     const sd = document.getElementById("seedIn");
     if (sd) sd.oninput = () => { seedVal = sd.value; };
     const go = document.getElementById("go");
@@ -3662,7 +4468,7 @@ async function showResult() {
   const title = win ? "城市沉没" : (gave ? "主动放弃" : "母体崩解");
   await loadProfile();
   const sheet = document.getElementById("sheet");
-  sheet.innerHTML = `
+  setSheet(`
     <div class="finish">
       <h1 style="font-size:34px;color:${win ? "#8ef0bb" : "#ff6b6b"}">${title}</h1>
       <div class="big">
@@ -3687,7 +4493,7 @@ async function showResult() {
       </div>
       <div class="tag" style="margin-top:12px">
         下一局开局时会显示完整的丧尸解锁表：谁的形态在母巢几级解锁，一目了然。</div>
-    </div>`;
+    </div>`, "fwd");
   document.getElementById("again").onclick = () => showStart();
   document.getElementById("toMenu").onclick = () => showMenu();
   openOverlay("result");
@@ -3708,6 +4514,7 @@ document.addEventListener("keydown", e => {
   if (e.code === "KeyM") {
     Snd.muted = !Snd.muted;
     document.getElementById("btnMute").textContent = Snd.muted ? "🔇" : "♪";
+    Bgm.applyVolume();
     if (!Snd.muted) Snd.click();
     return;
   }
@@ -3791,6 +4598,7 @@ document.getElementById("mSkill").onclick = () => {
 document.getElementById("btnMute").onclick = () => {
   Snd.init(); Snd.muted = !Snd.muted;
   document.getElementById("btnMute").textContent = Snd.muted ? "🔇" : "♪";
+  Bgm.applyVolume();
 };
 // 教程框做收起/展开动画时不会触发 draw，这里低频同步引导线
 setInterval(() => { if (S && S.tut) updateTutGuide(); }, 120);
