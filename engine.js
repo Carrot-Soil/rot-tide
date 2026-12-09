@@ -15,8 +15,8 @@
 "use strict";
 
 // ─────────────────────────── 常量 ───────────────────────────
-const VERSION = "0.10.7";
-const BUILD = "2026-12-02";
+const VERSION = "0.10.10";
+const BUILD = "2026-12-09";
 
 const W = 24, H = 16;
 
@@ -54,7 +54,7 @@ const ZTYPES = {
     name: "嗅探者", short: "嗅", hp: 3, atk: 1, rng: 1, sight: 8,
     up: { hp: 2, atk: 1, sight: 2 },
     color: "#4fd8f0", shape: "diamond", unlock_lvl: 0,
-    skill: "拆解视野：5 格菱形内选中心，Lv1 四格方形 / Lv2 九宫格 / Lv3 5 格菱形；消耗 2 腐能，冷却 2 回合",
+    skill: "拆解视野：23 格菱形范围内选中心，Lv1 四格方形 / Lv2 九宫格 / Lv3 5 格菱形；消耗 2 腐能，冷却 2 回合",
     blurb: "视野极广，开局唯一能撕开黑幕的单位",
   },
   ripper: {
@@ -75,7 +75,7 @@ const ZTYPES = {
     name: "喷吐者", short: "吐", hp: 4, atk: 2, rng: 4, sight: 4,
     up: { hp: 2, atk: 1, rng: 1 },
     color: "#a8e05f", shape: "circle", unlock_lvl: 0,
-    skill: "酸蚀喷吐：7 格菱形内选人类，5 格十字溅射（中心 100%、周围 50%），附加酸蚀 2 回合；消耗 2 腐能，冷却 1 回合",
+    skill: "酸蚀喷吐：11 格菱形内选人类，5 格十字溅射（中心 100%、周围 50%），附加酸蚀 2 回合；消耗 2 腐能，冷却 1 回合",
     blurb: "唯一的远程手段，专治抱团人类",
   },
   skitter: {
@@ -229,7 +229,7 @@ const TUT_LEVELS = [
   {
     name: "第 3 课 · 范围与酸蚀",
     goal: "acid", goalText: "用喷吐者的技能让至少 2 名人类酸蚀",
-    hint: "喷吐者在 7 格菱形内选人类：中心 100%、周围 50%，5 格十字溅射，附加 2 回合酸蚀。消耗 2 腐能。",
+    hint: "喷吐者在 11 格菱形内选人类：中心 100%、周围 50%，5 格十字溅射，附加 2 回合酸蚀。消耗 2 腐能。",
     ap: 5,
     mother: [4, 6],
     zombies: [["spitter", 8, 8], ["ripper", 9, 7]],
@@ -634,6 +634,30 @@ function scentCells(lvl, cx, cy) {
   const r = L === 2 ? 1 : 2;
   for (let y = cy - r; y <= cy + r; y++) {
     for (let x = cx - r; x <= cx + r; x++) add(x, y);
+  }
+  return out;
+}
+
+/** 嗅探者技能选点范围：以自身为中心的 23 格菱形（对角线 23 格，半径 11，含脚下那格）。 */
+function scentRangeCells(cx, cy) {
+  const out = [];
+  for (let y = cy - 11; y <= cy + 11; y++) {
+    for (let x = cx - 11; x <= cx + 11; x++) {
+      const d = Math.abs(x - cx) + Math.abs(y - cy);
+      if (d <= 11 && x >= 0 && y >= 0 && x < W && y < H) out.push([x, y]);
+    }
+  }
+  return out;
+}
+
+/** 喷吐者技能选点范围：以自身为中心的 11 格菱形（对角线 11 格，半径 5，含脚下那格）。 */
+function spitterRangeCells(cx, cy) {
+  const out = [];
+  for (let y = cy - 5; y <= cy + 5; y++) {
+    for (let x = cx - 5; x <= cx + 5; x++) {
+      const d = Math.abs(x - cx) + Math.abs(y - cy);
+      if (d <= 5 && x >= 0 && y >= 0 && x < W && y < H) out.push([x, y]);
+    }
   }
   return out;
 }
@@ -1992,7 +2016,9 @@ class Game {
     if (k === "scent") {
       const x = int(p.x), y = int(p.y);
       if (x < 0 || y < 0 || x >= W || y >= H) throw new ActError("坐标非法");
-      if (distp(x, y, u.x, u.y) > 2.01) throw new ActError("扫描中心超出 5 格菱形");
+      if (!scentRangeCells(u.x, u.y).some(([cx, cy]) => cx === x && cy === y)) {
+        throw new ActError("扫描中心须在 23 格菱形范围内");
+      }
       let cells;
       if (lvl <= 1) cells = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
       else if (lvl === 2) cells = this._areaCells(x, y, "square3");
@@ -2032,7 +2058,9 @@ class Game {
     if (k === "spitter") {
       const x = int(p.x), y = int(p.y);
       if (x < 0 || y < 0 || x >= W || y >= H) throw new ActError("坐标非法");
-      if (distp(x, y, u.x, u.y) > 3.01) throw new ActError("目标超出 7 格菱形");
+      if (!spitterRangeCells(u.x, u.y).some(([cx, cy]) => cx === x && cy === y)) {
+        throw new ActError("目标超出 11 格菱形");
+      }
       if (!this.los(u.x, u.y, x, y)) throw new ActError("视线被墙体阻挡");
       const center = this.unit_at(x, y);
       if (!center || center.side !== "h" || center.hp <= 0) throw new ActError("请选择一个人类单位");
@@ -3126,5 +3154,7 @@ return {
   W: W, H: H, RUN_LAYERS: RUN_LAYERS, MAPS_PER_RUN: MAPS_PER_RUN,
   LAYERS_PER_MAP: LAYERS_PER_MAP,
   scentCells: scentCells,
+  scentRangeCells: scentRangeCells,
+  spitterRangeCells: spitterRangeCells,
 };
 });
