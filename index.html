@@ -131,6 +131,18 @@
     margin-top:12px; font-size:11px; letter-spacing:.22em; color:#5f7186;
     font-variant-numeric:tabular-nums;
   }
+  /* 回合结束牌：和层介绍牌同一套飞入动作，每次结束回合（手动点结束 / 腐能耗尽自动）报一次 */
+  #turnIntro{
+    position:absolute; left:0; right:0; top:0; bottom:130px;
+    display:flex; align-items:center; justify-content:center;
+    z-index:7; overflow:hidden; pointer-events:none;
+    visibility:hidden;
+  }
+  #turnIntro.on{visibility:visible}
+  #turnIntro.on .li-move{animation:liSweep 2.4s both}
+  #turnIntro .li-card{padding:20px 62px 18px}
+  #turnIntro .li-main{font-size:38px; letter-spacing:.2em; text-indent:.2em}
+  #turnIntro .li-meta{color:#7f92a8}
   .side{
     display:flex; flex-direction:column; gap:10px; min-height:0;
     background:linear-gradient(180deg,#131923,#0e1319);
@@ -824,11 +836,13 @@
     }
     #hint.show{opacity:1}
     #zoombar{display:none}
-    #layerIntro{
+    #layerIntro,#turnIntro{
       top:calc(56px + env(safe-area-inset-top));
       bottom:calc(64px + env(safe-area-inset-bottom));
     }
     .li-card{width:min(320px, 86vw); padding:18px 22px 16px}
+    #turnIntro .li-card{padding:16px 24px 14px}
+    #turnIntro .li-main{font-size:26px}
     .li-kicker{font-size:10.5px; letter-spacing:.3em; text-indent:.3em; margin-bottom:8px}
     .li-main{font-size:30px; letter-spacing:.1em; text-indent:.1em}
     .li-meta{font-size:10px; letter-spacing:.14em; margin-top:9px}
@@ -912,6 +926,7 @@
     .st-track i.now{animation:none !important}
     .sheet-ghost{display:none !important}
     #layerIntro.on .li-move{animation:none !important; transform:none; opacity:1}
+    #turnIntro.on .li-move{animation:none !important; transform:none; opacity:1}
     button:active:not(:disabled),
     .mi:active,
     .opt:active{transform:none !important}
@@ -976,6 +991,15 @@
           <div class="li-kicker" id="liMap">废弃实验室</div>
           <div class="li-main" id="liLayer">第 1 层</div>
           <div class="li-meta" id="liMeta">1-1 · 1/10 层</div>
+        </div>
+      </div>
+    </div>
+    <div id="turnIntro" aria-hidden="true">
+      <div class="li-move">
+        <div class="li-card">
+          <div class="li-kicker">TURN END</div>
+          <div class="li-main">回合结束</div>
+          <div class="li-meta" id="tiMeta">第 2 回合开始 · 腐能 5/5</div>
         </div>
       </div>
     </div>
@@ -1062,7 +1086,7 @@
 </nav>
 
 <!-- 游戏规则全部在这一个文件里，纯浏览器运行，不需要服务器 -->
-<script src="engine.js?v=0.10.7"></script>
+<script src="engine.js?v=0.10.10"></script>
 <script>
 "use strict";
 /* ══════════════════════════════════════════════════════════════
@@ -1846,11 +1870,13 @@ function draw() {
       const lv = pu2.lvl || 1;
       let range = [], area = [];
       if (mode === "pick_scan") {
-        range = feDiamond(pu2.x, pu2.y, 2);
+        // 选点范围：自身周围 23 格菱形（对角线 23 格，半径 11，含脚下那格）
+        range = feDiamond(pu2.x, pu2.y, 11);
         area = lv <= 1 ? [[hx, hy], [hx + 1, hy], [hx, hy + 1], [hx + 1, hy + 1]]
           : lv === 2 ? feSquare3(hx, hy) : feDiamond(hx, hy, 2);
       } else if (pu2.kind === "spitter") {
-        range = feDiamond(pu2.x, pu2.y, 3);
+        // 选点范围：自身周围 11 格菱形（对角线 11 格，半径 5，含脚下那格）
+        range = feDiamond(pu2.x, pu2.y, 5);
         area = feCross5(hx, hy);
       } else if (pu2.kind === "weaver") {
         range = feDiamond(pu2.x, pu2.y, 4);
@@ -2739,7 +2765,7 @@ function defaultHint() {
   if (mode === "pick_scan" || mode === "pick_skill") {
     const u = pickUnit ? byId(pickUnit) : null;
     const lv = u ? (u.lvl || 1) : 1;
-    if (mode === "pick_scan") h.textContent = `嗅探者：点地图选择扫描中心（Lv${lv} ${scentShapeName(lv)}）`;
+    if (mode === "pick_scan") h.textContent = `嗅探者：在 23 格菱形范围内选扫描中心（Lv${lv} ${scentShapeName(lv)}）`;
     else h.textContent = `选择目标：${u ? u.name : ""} 的技能范围已标出，点地图确认`;
     if (isMobile()) showHintOnce(6000);
     return;
@@ -2864,6 +2890,7 @@ function closeRelicIntro() {
   relicIntroShowing = false;
   const next = relicIntroQueue.shift();
   if (next) setTimeout(() => showRelicIntro(next), 140);
+  else scheduleAutoEndTurn();       // 看卡片时腐能花光了：看完再自动收尾
 }
 
 document.getElementById("relicIntro").addEventListener("click", (e) => {
@@ -2906,6 +2933,67 @@ function showLayerIntro(map) {
   liTimer = setTimeout(hideLayerIntro, calm ? 2200 : LI_MS + 200);
 }
 
+// ── 回合结束牌：手动点结束 / 腐能耗尽自动结束，都播同一块横幅 ──────
+const TI_MS = 2400;                 // 与 CSS 里 #turnIntro 的 liSweep 时长保持一致
+let tiTimer = 0;
+
+function hideTurnIntro() {
+  const el = document.getElementById("turnIntro");
+  if (!el) return;
+  clearTimeout(tiTimer);
+  el.classList.remove("on");
+  el.setAttribute("aria-hidden", "true");
+}
+
+function showTurnIntro(snap) {
+  const el = document.getElementById("turnIntro");
+  if (!el) return;
+  const meta = document.getElementById("tiMeta");
+  if (meta) {
+    if (snap && snap.over) meta.textContent = "远征结束";
+    else if (snap && snap.stage_clear) meta.textContent = "本层肃清";
+    else {
+      const name = (snap && snap.ap_name) || "腐能";
+      const ap = (snap && snap.ap_max) || 0;
+      meta.textContent = "第 " + ((snap && snap.turn) || 1) + " 回合开始 · " + name + " " + ap + "/" + ap;
+    }
+  }
+  if (!el.dataset.bound) {
+    el.dataset.bound = "1";
+    el.addEventListener("animationend", hideTurnIntro);   // 动画走完自己收起
+  }
+  el.classList.remove("on");
+  el.setAttribute("aria-hidden", "false");
+  void el.offsetWidth;              // 强制回流：连着结束回合也能重新播
+  el.classList.add("on");
+  clearTimeout(tiTimer);
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  tiTimer = setTimeout(hideTurnIntro, calm ? 1800 : TI_MS + 200);
+}
+
+// ── 腐能耗尽：本回合再没有付得起腐能的动作，自动结束回合 ─────────
+let autoEndTimer = 0;
+
+function canAutoEndTurn() {
+  return !!S && !loading && !S.tut && !S.over && !S.stage_clear &&
+    !S.pending && !S.mutation && !relicIntroShowing && !overlayOpen() &&
+    typeof S.ap === "number" && S.ap <= 0;
+}
+
+function scheduleAutoEndTurn() {
+  clearTimeout(autoEndTimer);
+  autoEndTimer = 0;
+  if (!canAutoEndTurn()) return;
+  const turn = S.turn;
+  autoEndTimer = setTimeout(() => {
+    autoEndTimer = 0;
+    if (!canAutoEndTurn() || S.turn !== turn) return;   // 期间状态变了，就别抢玩家的手
+    Snd.turn();
+    flash("腐能耗尽 · 自动结束回合");
+    act({ type: "end_turn" });
+  }, 650);
+}
+
 // ── 指令（本地引擎，无网络）────────────────────────────
 async function act(payload) {
   hideTutGuide();          // 玩家已经在操作了，引导线先收起来；需要再点提示
@@ -2930,6 +3018,7 @@ async function act(payload) {
     showCocoonRewardToast(prevState, next, payload);
     // 回合结束：人类逐个行动，串行慢放并锁住输入，避免"看不清发生了什么"就进入下一步
     const serial = payload.type === "end_turn";
+    if (serial) showTurnIntro(next);              // 结束回合的横幅：手动 / 自动都走这里
     const dur = enqueue(evs, serial);
     if (serial && dur > 0) await waitAnim(dur);
     if (S.over) { if (S.tut) showTutFail(); else showResult(); }
@@ -2949,6 +3038,7 @@ async function act(payload) {
     loading = false;
     if (pending) { const p = pending; pending = null; act(p); }
   }
+  scheduleAutoEndTurn();            // 这一步把腐能花光了就自动收尾
 }
 
 async function newGame(opts) {
@@ -2960,6 +3050,8 @@ async function newGame(opts) {
     sel = null; mode = "idle"; hoverCell = null;
     anims = [];                       // 丢掉上一局的残留动画
     hideRewardToast();
+    hideTurnIntro();
+    clearTimeout(autoEndTimer); autoEndTimer = 0;
     closeOverlay(); closeSheets(); resize(); fitView(); paint(); defaultHint(); setIdleBar();
     if (!S.tut) showLayerIntro(S.map);            // 开局第一层也报一次
     Bgm.battle(S.map);                            // 战斗曲从第一层开始淡入
@@ -3501,6 +3593,7 @@ async function resumeGame() {
     await showMenu("读取存档失败：" + e.message);
   } finally {
     loading = false;
+    if (S && !S.stage_clear && !S.mutation) scheduleAutoEndTurn();   // 存档时腐能已空也能接上
   }
 }
 
